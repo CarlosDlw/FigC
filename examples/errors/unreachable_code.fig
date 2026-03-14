@@ -1,0 +1,9 @@
+# Error test: unreachable code after return
+# Expected: warning about unreachable code
+
+fn foo() {
+    return 1
+    let x = 2
+}
+
+foo()

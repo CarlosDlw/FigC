@@ -1,0 +1,6 @@
+# Error test: binary operator type mismatch
+# Expected: error about incompatible types for '-'
+
+let a = "hello"
+let b = 10
+let c = a - b

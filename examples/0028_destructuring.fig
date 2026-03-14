@@ -1,0 +1,76 @@
+## ========================================
+## 0028 — Destructuring
+## ========================================
+
+## --- 1. Basic list destructuring ---
+let [a, b, c] = [1, 2, 3]
+print(a)   ## => 1
+print(b)   ## => 2
+print(c)   ## => 3
+
+## --- 2. List destructuring with fewer elements ---
+let [x, y, z] = [10, 20]
+print(x)   ## => 10
+print(y)   ## => 20
+print(z)   ## => null
+
+## --- 3. List destructuring with rest ---
+let [first, ...rest] = [1, 2, 3, 4, 5]
+print(first)  ## => 1
+print(rest)   ## => [2, 3, 4, 5]
+
+## --- 4. Basic object destructuring ---
+let obj = {name: "Fig", version: 1, lang: "C"}
+let {name, version} = obj
+print(name)     ## => Fig
+print(version)  ## => 1
+
+## --- 5. Object destructuring with rename ---
+let {name: n, version: v} = {name: "FigC", version: 2}
+print(n)  ## => FigC
+print(v)  ## => 2
+
+## --- 6. Object destructuring with rest ---
+let {lang: language, ...extras} = {lang: "C", year: 2025, fast: true}
+print(language)  ## => C
+print(extras)    ## => {year: 2025, fast: true}
+
+## --- 7. Nested list destructuring ---
+let [p, [q, r]] = [1, [2, 3]]
+print(p)  ## => 1
+print(q)  ## => 2
+print(r)  ## => 3
+
+## --- 8. Nested object destructuring ---
+let {user: {uname, age}} = {user: {uname: "Carlos", age: 30}}
+print(uname)  ## => Carlos
+print(age)    ## => 30
+
+## --- 9. Mixed nesting: list inside object ---
+let {coords: [cx, cy]} = {coords: [10, 20]}
+print(cx)  ## => 10
+print(cy)  ## => 20
+
+## --- 10. Mixed nesting: object inside list ---
+let [id, {label}] = [42, {label: "hello"}]
+print(id)     ## => 42
+print(label)  ## => hello
+
+## --- 11. Deep nesting ---
+let [d1, [d2, [d3, d4]]] = [1, [2, [3, 4]]]
+print(d1)  ## => 1
+print(d2)  ## => 2
+print(d3)  ## => 3
+print(d4)  ## => 4
+
+## --- 12. Rest with nested ---
+let [head, ...tail] = [10, 20, 30]
+print(head)  ## => 10
+print(tail)  ## => [20, 30]
+
+## --- 13. Object rest with nested ---
+let {a: va, ...remaining} = {a: 1, b: 2, c: 3}
+print(va)         ## => 1
+print(remaining)  ## => {b: 2, c: 3}
+
+print("All destructuring tests passed!")

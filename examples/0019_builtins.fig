@@ -1,0 +1,108 @@
+## 1. Type casting: int()
+print(int(3.7))       # 3
+print(int(true))      # 1
+print(int(false))     # 0
+print(int("42"))      # 42
+
+## 2. Type casting: float()
+print(float(3))       # 3
+print(float("3.14"))  # 3.14
+print(float(true))    # 1
+print(float(false))   # 0
+
+## 3. Type casting: bool()
+print(bool(0))        # false
+print(bool(1))        # true
+print(bool(""))       # false
+print(bool("hello"))  # true
+print(bool(null))     # false
+print(bool([]))       # false
+print(bool([1]))      # true
+
+## 4. Type casting: string()
+print(string(42))     # 42
+print(string(3.14))   # 3.14
+print(string(true))   # true
+print(string(null))   # null
+
+## 5. typeof()
+print(typeof(42))       # int
+print(typeof(3.14))     # float
+print(typeof("hello"))  # string
+print(typeof(true))     # bool
+print(typeof(null))     # null
+print(typeof([1, 2]))   # list
+print(typeof({a: 1}))   # object
+
+## 6. Safe parsing: parse_int()
+print(parse_int("123"))    # 123
+print(parse_int("abc"))    # null
+print(parse_int("3.14"))   # null
+
+## 7. Safe parsing: parse_float()
+print(parse_float("3.14"))   # 3.14
+print(parse_float("abc"))    # null
+print(parse_float("42"))     # 42
+
+## 8. Safe parsing: parse_bool()
+print(parse_bool("true"))   # true
+print(parse_bool("false"))  # false
+print(parse_bool("1"))      # true
+print(parse_bool("0"))      # false
+print(parse_bool("abc"))    # null
+
+## 9. Type reflection: is_int, is_float, is_string, is_bool
+print(is_int(42))        # true
+print(is_int("42"))      # false
+print(is_float(3.14))    # true
+print(is_float(42))      # false
+print(is_string("hi"))   # true
+print(is_string(42))     # false
+print(is_bool(true))     # true
+print(is_bool(1))        # false
+
+## 10. Type reflection: is_null, is_array, is_object, is_fn
+print(is_null(null))     # true
+print(is_null(0))        # false
+print(is_array([1, 2]))  # true
+print(is_array("abc"))   # false
+print(is_object({a: 1})) # true
+print(is_object([1]))    # false
+
+fn dummy() {}
+print(is_fn(dummy))      # true
+print(is_fn(42))         # false
+
+## 11. is_struct
+struct Ponto {
+    x = 0
+    y = 0
+}
+let p = Ponto()
+print(is_struct(p))      # true
+print(is_struct(42))     # false
+
+## 12. default(value, fallback)
+let x = default(null, 10)
+print(x)                   # 10
+
+let y = default(5, 99)
+print(y)                   # 5
+
+let z = default("", "vazio")
+print(z)                   # vazio
+
+let w = default(0, 42)
+print(w)                   # 42
+
+## 13. parse_string()
+print(parse_string(42))       # 42
+print(parse_string(3.14))     # 3.14
+print(parse_string(true))     # true
+print(parse_string(null))     # null
+print(parse_string("hello"))  # hello
+
+## 14. assert() — deve passar sem erro
+assert(true)
+assert(1 == 1)
+assert(is_int(42), "42 deveria ser int")

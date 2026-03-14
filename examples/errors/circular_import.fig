@@ -1,0 +1,4 @@
+# Error: circular import
+use "../modules/circular_a"
+
+print(circular_a.ping())

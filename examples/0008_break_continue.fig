@@ -1,0 +1,297 @@
+# ============================================================
+# 0008 — break & continue (20 testes)
+# ============================================================
+
+# --- Teste 1: break simples no while ---
+# Esperado: 012
+let i = 0
+while (i < 10) {
+    if (i == 3) {
+        break
+    }
+    print(i)
+    i++
+}
+print("")
+
+# --- Teste 2: continue simples no while ---
+# Esperado: 01346789
+let j = 0
+while (j < 10) {
+    if (j == 2 || j == 5) {
+        j++
+        continue
+    }
+    print(j)
+    j++
+}
+print("")
+
+# --- Teste 3: break no do-while ---
+# Esperado: 012
+let k = 0
+do {
+    if (k == 3) {
+        break
+    }
+    print(k)
+    k++
+} while (k < 10)
+print("")
+
+# --- Teste 4: continue no do-while ---
+# Esperado: 0134
+let m = 0
+do {
+    if (m == 2) {
+        m++
+        continue
+    }
+    print(m)
+    m++
+} while (m < 5)
+print("")
+
+# --- Teste 5: break com acumulador ---
+# Esperado: 6 (0+1+2+3 = 6, para em i==4)
+let sum = 0
+let n = 0
+while (n < 100) {
+    if (n == 4) {
+        break
+    }
+    sum += n
+    n++
+}
+print(sum)
+
+# --- Teste 6: continue pula pares, soma só ímpares ---
+# Esperado: 25 (1+3+5+7+9 = 25)
+let s2 = 0
+let p = 0
+while (p < 10) {
+    if (p % 2 == 0) {
+        p++
+        continue
+    }
+    s2 += p
+    p++
+}
+print(s2)
+
+# --- Teste 7: break imediato no while ---
+# Esperado: (nada, ou seja, só a separação)
+# Verifica que o break funciona na primeira iteração
+let ran = false
+while (true) {
+    break
+    ran = true
+}
+print(ran)
+
+# --- Teste 8: continue não impede término ---
+# Esperado: 3
+let c8 = 0
+while (c8 < 3) {
+    c8++
+    continue
+}
+print(c8)
+
+# --- Teste 9: break dentro de if aninhado ---
+# Esperado: 01
+let c9 = 0
+while (c9 < 10) {
+    if (c9 > 0) {
+        if (c9 == 2) {
+            break
+        }
+    }
+    print(c9)
+    c9++
+}
+print("")
+
+# --- Teste 10: continue dentro de if aninhado ---
+# Esperado: 0134 (pula 2)
+let c10 = 0
+while (c10 < 5) {
+    if (c10 == 2) {
+        c10++
+        if (true) {
+            continue
+        }
+    }
+    print(c10)
+    c10++
+}
+print("")
+
+# --- Teste 11: break no do-while com condição true ---
+# Esperado: X
+# Sem break, seria infinito. Com break na 1ª iteração, imprime X uma vez
+do {
+    print("X")
+    break
+} while (true)
+
+# --- Teste 12: variável sobrevive após break ---
+# Esperado: 5
+let v12 = 0
+while (v12 < 10) {
+    if (v12 == 5) {
+        break
+    }
+    v12++
+}
+print(v12)
+
+# --- Teste 13: continue com contador decrescente ---
+# Esperado: 97531 (pula os pares contando de 10 para 0)
+let c13 = 10
+while (c13 > 0) {
+    c13--
+    if (c13 % 2 == 0) {
+        continue
+    }
+    print(c13)
+}
+print("")
+
+# --- Teste 14: break sai do loop externo (não há loop externo, sai do único)
+# Dois loops sequenciais, break em um não afeta o outro
+# Esperado: A B
+let c14a = 0
+while (c14a < 5) {
+    if (c14a == 1) {
+        break
+    }
+    c14a++
+}
+print("A")
+
+let c14b = 0
+while (c14b < 5) {
+    if (c14b == 1) {
+        break
+    }
+    c14b++
+}
+print("B")
+
+# --- Teste 15: do-while continue re-checa condição ---
+# Esperado: 135 (começa em 0, incrementa antes de tudo,
+# se par pula a impressão via continue)
+let c15 = 0
+do {
+    c15++
+    if (c15 % 2 == 0) {
+        continue
+    }
+    print(c15)
+} while (c15 < 5)
+print("")
+
+# --- Teste 16: break preserva estado do objeto (com obj.prop++) ---
+# Esperado: 3
+let obj16 = {count: 0}
+let c16 = 0
+while (c16 < 10) {
+    obj16.count++
+    if (obj16.count == 3) {
+        break
+    }
+    c16++
+}
+print(obj16.count)
+
+# --- Teste 17: continue com lista ---
+# Esperado: [10, 30, 50] (adiciona só ímpares *10)
+let list17 = [0, 0, 0]
+let c17 = 0
+let idx17 = 0
+while (c17 < 6) {
+    if (c17 % 2 == 0) {
+        c17++
+        continue
+    }
+    list17[idx17] = c17 * 10
+    idx17++
+    c17++
+}
+print(list17)
+
+# --- Teste 18: break em do-while na primeira iteração com condição falsa ---
+# O break executa ANTES de avaliar a condição
+# Esperado: once
+do {
+    print("once")
+    break
+} while (false)
+
+# --- Teste 19: continue com múltiplas condições ---
+# Esperado: 1,2,4,7,8 (pula divisíveis por 3 e o 5)
+let c19 = 0
+while (c19 < 9) {
+    c19++
+    if (c19 % 3 == 0 || c19 == 5) {
+        continue
+    }
+    print(c19)
+}
+print("")
+
+# --- Teste 20: break e continue no mesmo loop ---
+# Esperado: 13 (pula pares com continue, para em 5 com break)
+let c20 = 0
+while (c20 < 10) {
+    c20++
+    if (c20 == 5) {
+        break
+    }
+    if (c20 % 2 == 0) {
+        continue
+    }
+    print(c20)
+}
+print("")
+
+# --- Teste 21: obj.prop++ e obj.prop-- ---
+# Esperado: 3 -1
+let obj21 = {x: 0}
+obj21.x++
+obj21.x++
+obj21.x++
+print(obj21.x)
+obj21.x--
+obj21.x--
+obj21.x--
+obj21.x--
+print(obj21.x)
+
+# --- Teste 22: list[i]++ dentro de loop ---
+# Esperado: [3, 3, 3]
+let list22 = [0, 0, 0]
+let c22 = 0
+while (c22 < 9) {
+    list22[c22 % 3]++
+    c22++
+}
+print(list22)
+
+# --- Teste 23: ++obj.prop (prefix) ---
+# Esperado: 1
+let obj23 = {val: 0}
+++obj23.val
+print(obj23.val)
+
+# --- Teste 24: obj.prop++ em loop com break ---
+# Esperado: 5
+let counter24 = {n: 0}
+while (true) {
+    counter24.n++
+    if (counter24.n == 5) {
+        break
+    }
+}
+print(counter24.n)

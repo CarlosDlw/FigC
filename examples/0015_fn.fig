@@ -1,0 +1,120 @@
+fn saudacao() {
+    print("Olá, mundo!")
+}
+
+saudacao()  # Olá, mundo!
+
+fn soma(a, b) {
+    return a + b
+}
+
+let resultado = soma(3, 5)
+print(resultado)  # 8
+
+fn add(a, b = 2) { return a + b }
+print(add(3))      # 5
+print(add(3, 4))   # 7
+
+fn greet(name?) {
+    if (name == null) { print("hi") } else { print("hi " + name) }
+}
+
+greet()            # hi
+greet("Joao")     # hi Joao
+
+fn f(a, b = a + 1) { print(b) }  # default avaliado no momento da chamada
+f(5)                # 6
+
+
+fn dobro(x) {
+    return x * 2
+}
+
+fn semRetorno() {
+    let x = 10
+    # nenhum return explícito
+}
+
+print(dobro(5))       # 10
+print(semRetorno())   # null
+
+fn verificar(x) {
+    if (x < 0) {
+        return  # retorna null
+    }
+    return x * 2
+}
+
+let dobro = fn(x) {
+    return x * 2
+}
+
+print(dobro(5))  # 10
+
+
+
+fn aplicar(funcao, valor) {
+    return funcao(valor)
+}
+
+let resultado = aplicar(fn(x) { return x * x }, 4)
+print(resultado)  # 16
+
+fn criar_multiplicador(fator) {
+    return fn(x) {
+        return x * fator
+    }
+}
+
+let triplicar = criar_multiplicador(3)
+print(triplicar(5))   # 15
+print(triplicar(10))  # 30
+
+fn contador() {
+    let n = 0
+    return fn() {
+        n = n + 1
+        return n
+    }
+}
+
+let cont = contador()
+print(cont())  # 1
+print(cont())  # 2
+print(cont())  # 3
+
+fn fatorial(n) {
+    if (n <= 1) {
+        return 1
+    }
+    return n * fatorial(n - 1)
+}
+
+print(fatorial(5))  # 120
+
+fn fibonacci(n) {
+    if (n <= 1) {
+        return n
+    }
+    return fibonacci(n - 1) + fibonacci(n - 2)
+}
+
+print(fibonacci(10))  # 55
+
+let x = "global"
+
+fn teste() {
+    let x = "local"
+    print(x)  # local
+}
+
+teste()
+print(x)  # global
+
+let mensagem = "Olá"
+
+fn imprimir() {
+    print(mensagem)  # Olá (acessa escopo externo)
+}
+
+imprimir()

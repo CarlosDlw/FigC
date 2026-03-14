@@ -1,0 +1,79 @@
+use socket
+
+# === TCP Server + Client loopback test ===
+print("--- tcp loopback ---")
+
+# Create server on localhost
+let server = socket.tcpServer("127.0.0.1", 19876)
+print("server created:", server != null)
+
+# Get server address
+let saddr = socket.getAddress(server)
+print("server addr:", saddr)
+
+# Connect client
+let client = socket.tcpConnect("127.0.0.1", 19876)
+print("client connected:", client != null)
+
+# Accept connection on server side
+let peer = socket.accept(server)
+print("peer accepted:", peer != null)
+
+# Check connection
+print("isConnected:", socket.isConnected(client))
+
+# Get peer address
+let paddr = socket.getPeerAddress(client)
+print("peer addr:", paddr)
+
+# Send from client → recv on server
+let sent = socket.send(client, "hello from client")
+print("sent bytes:", sent)
+
+let data = socket.recv(peer)
+print("recv:", data)
+
+# Send from server → recv on client
+socket.send(peer, "hello from server")
+let data2 = socket.recv(client)
+print("recv2:", data2)
+
+# Set option
+let ok = socket.setOption(client, "nodelay", true)
+print("setOption nodelay:", ok)
+
+# Set timeout
+let ok2 = socket.setTimeout(client, 5000)
+print("setTimeout:", ok2)
+
+# Close all
+socket.close(peer)
+socket.close(client)
+socket.close(server)
+print("all closed")
+
+# === UDP loopback test ===
+print("--- udp loopback ---")
+
+let u1 = socket.udpOpen()
+let u2 = socket.udpOpen()
+print("udp sockets created:", u1 != null, u2 != null)
+
+socket.udpBind(u1, "127.0.0.1", 19877)
+socket.udpBind(u2, "127.0.0.1", 19878)
+
+# Send from u2 to u1
+let usent = socket.sendTo(u2, "udp hello", "127.0.0.1", 19877)
+print("udp sent:", usent)
+
+# Recv on u1
+let ures = socket.recvFrom(u1)
+print("udp recvFrom data:", ures.data)
+print("udp recvFrom host:", ures.host)
+print("udp recvFrom port:", ures.port)
+
+socket.close(u1)
+socket.close(u2)
+print("udp closed")
+
+print("--- done ---")

@@ -1,0 +1,73 @@
+# Atitiméticos
+print(10 + 5)    # 15
+print(10 - 5)    # 5
+print(10 * 5)    # 50
+print(10 / 5)    # 2
+print(10 % 3)    # 1
+
+## Concatenação
+print("Olá" + " " + "mundo")   # Olá mundo
+print("Valor: " + 42)          # Valor: 42
+print("Ativo: " + true)        # Ativo: true
+
+## Operadores de comparação
+
+print(10 == 10)   # true
+print(10 != 5)    # true
+print(10 > 5)     # true
+print(10 < 20)    # true
+print(10 >= 10)   # true
+print(10 <= 5)    # false
+print("abc" == "abc")  # true
+print("abc" != "def")  # true
+print(true == true)    # true
+print(true != false)   # true
+
+## Operadores lógicos - Short-circuit (curto-circuito)
+
+print(true && true)    # true
+print(true && false)   # false
+print(false && true)   # false
+print(false && false)  # false
+print(true || true)    # true
+print(true || false)   # true
+print(false || true)   # true
+print(false || false)  # false
+print(!true)           # false
+print(!false)          # true
+
+## Operadores unários
+
+let numero = 10
+print(-numero)  # -10
+print(+numero)  # 10
+print(-10)      # -10
+print(+10)      # 10
+
+numero++
+print(numero)  # 11
+numero--
+print(numero)  # 10
+++numero
+print(numero)  # 11
+--numero
+print(numero)  # 10
+
+## Atribuições compostas (+=, -=, *=, /=, %=)
+
+let contador = 0
+contador += 5
+print(contador)  # 5
+contador -= 2
+print(contador)  # 3
+contador *= 3
+print(contador)  # 9
+contador /= 3
+print(contador)  # 3
+contador %= 2
+print(contador)  # 1
+
+let s = "a"
+s += "b"   # concatenação → "ab"
+
+print(s)  # "ab"

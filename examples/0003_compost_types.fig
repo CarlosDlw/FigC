@@ -1,0 +1,56 @@
+# Lista
+
+let numeros = [1, 2, 3, 4, 5]
+let misturado = [1, "dois", true, null, 3.14]
+let vazio = []
+
+print(numeros)   # [1, 2, 3, 4, 5]
+print(misturado) # [1, "dois", true, null, 3.14]
+print(vazio)     # []
+
+let frutas = ["maçã", "banana", "laranja"]
+print(frutas[0])  # maçã
+print(frutas[1])  # banana
+print(frutas[2])  # laranja
+
+frutas[1] = "uva"
+print(frutas)     # ["maçã", "uva", "laranja"]
+
+let matrix = [[1, 2], [3, 4], [5, 6]]
+
+print(matrix[0][0])  # 1
+print(matrix[0][1])  # 2
+print(matrix[1][0])  # 3
+print(matrix[1][1])  # 4
+print(matrix[2][0])  # 5
+print(matrix[2][1])  # 6
+
+## Object (objeto)
+
+let pessoa = {nome: "Carlos", idade: 30, ativo: true}
+
+let config = {
+    "host": "localhost",
+    port: 5432
+}
+
+print(config.host)    # localhost
+print(config["port"]) # 5432
+
+print(pessoa.nome)       # Carlos
+print(pessoa["idade"])   # 30
+
+pessoa.idade = 31
+pessoa.email = "carlos@fig.dev"  # adiciona nova propriedade
+
+print(pessoa.idade)      # 31
+print(pessoa.email)      # carlos@fig.dev
+
+print(pessoa.telefone)  # null
+
+let config2 = {
+    db: {host: "localhost", port: 5432},
+    debug: false
+}
+print(config2.db.host)  # localhost
+

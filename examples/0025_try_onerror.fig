@@ -1,0 +1,66 @@
+# try <expr> onerror(e) {}
+
+# Simples
+
+try 10 / 0 onerror(e) {
+    # e = Error = { message: <string>, stack: <string> }
+    print("Erro capturado:", e.message)
+}
+
+try {
+    let x = 10 / 0  # divisão por zero, gera um runtime error
+} onerror(e) {
+    print("Erro capturado:", e.message)
+}
+
+let fallback = try {
+    let x = 10 / 0
+} onerror(e) {
+    print("Erro capturado:", e.message)
+    return 42
+}
+
+print(fallback) # 42
+
+let y = try {
+    return 7
+} onerror {
+    return 0
+}
+print(y)  # 7
+
+let z = try {
+    let a = 1
+} onerror {
+    return 0
+}
+print(z)  # null
+
+
+let data = try 10 / 0 onerror {
+    print("Ocorreu um erro")
+}
+
+print(data) # null
+
+
+# Lançando um erro
+
+try {
+    throw("Algo deu errado!")
+} onerror(e) {
+    print("Erro capturado:", e.message)
+}
+
+# Fast try - try?
+
+let res = try? 10 / 0
+
+print(res) # null
+
+# Fast try com fallback
+
+let res2 = try? 10 / 0 ?? 100
+
+print(res2) # 100
+

@@ -1,0 +1,186 @@
+## 1. Enumerate básico com lista de strings
+let cores = ["vermelho", "verde", "azul"]
+for i, cor in enumerate(cores) {
+    print(i + ": " + cor)
+}
+# 0: vermelho
+# 1: verde
+# 2: azul
+
+## 2. Enumerate com lista de inteiros
+let nums = [10, 20, 30, 40]
+for idx, val in enumerate(nums) {
+    print(idx, val)
+}
+# 0	10
+# 1	20
+# 2	30
+# 3	40
+
+## 3. Enumerate com acumulador
+let items = [5, 10, 15]
+let total = 0
+for i, v in enumerate(items) {
+    total = total + v
+}
+print(total)  # 30
+
+## 4. Enumerate com break
+let letras = ["a", "b", "c", "d", "e"]
+let found_idx = -1
+for i, l in enumerate(letras) {
+    if (l == "c") {
+        found_idx = i
+        break
+    }
+}
+print(found_idx)  # 2
+
+## 5. Enumerate com continue
+let vals = [1, 2, 3, 4, 5, 6]
+let even_sum = 0
+for i, v in enumerate(vals) {
+    if (v % 2 != 0) {
+        continue
+    }
+    even_sum = even_sum + v
+}
+print(even_sum)  # 12
+
+## 6. Enumerate com lista vazia
+let empty = []
+let ran = false
+for i, v in enumerate(empty) {
+    ran = true
+}
+print(ran)  # false
+
+## 7. Enumerate com 1 elemento
+let one = ["unico"]
+for i, v in enumerate(one) {
+    print(i, v)
+}
+# 0	unico
+
+## 8. Enumerate atribuido a variável
+let enum_result = enumerate(["x", "y", "z"])
+print(enum_result)  # [[0, "x"], [1, "y"], [2, "z"]]
+
+## 9. Enumerate dentro de for clássico aninhado
+let frutas = ["maca", "banana"]
+for i, fruta in enumerate(frutas) {
+    for (let j = 0; j < 2; j++) {
+        print(i, fruta, j)
+    }
+}
+# 0	maca	0
+# 0	maca	1
+# 1	banana	0
+# 1	banana	1
+
+## 10. Enumerate aninhado
+let a = ["A", "B"]
+let b = [10, 20]
+for i, va in enumerate(a) {
+    for j, vb in enumerate(b) {
+        print(i, va, j, vb)
+    }
+}
+# 0	A	0	10
+# 0	A	1	20
+# 1	B	0	10
+# 1	B	1	20
+
+## 11. Enumerate com range
+for i, v in enumerate(range(5)) {
+    print(i, v)
+}
+# 0	0
+# 1	1
+# 2	2
+# 3	3
+# 4	4
+
+## 12. Enumerate com multiplicação de índice e valor
+let powers = [1, 2, 4, 8, 16]
+for i, p in enumerate(powers) {
+    print(i * p)
+}
+# 0
+# 2
+# 8
+# 24
+# 64
+
+## 13. Enumerate preserva tipos mistos
+let mixed = [42, "hello", true, null]
+for i, m in enumerate(mixed) {
+    print(i, m)
+}
+# 0	42
+# 1	hello
+# 2	true
+# 3	null
+
+## 14. Enumerate com objeto dentro da lista
+let objs = [{name: "Ana"}, {name: "Bob"}]
+for i, obj in enumerate(objs) {
+    print(i, obj.name)
+}
+# 0	Ana
+# 1	Bob
+
+## 15. Enumerate com lista de listas
+let matrix = [[1, 2], [3, 4], [5, 6]]
+for i, row in enumerate(matrix) {
+    print(i, row)
+}
+# 0	[1, 2]
+# 1	[3, 4]
+# 2	[5, 6]
+
+## 16. For-in simples (sem segundo var) continua funcionando
+for v in enumerate(["a", "b"]) {
+    print(v)
+}
+# [0, "a"]
+# [1, "b"]
+
+## 17. Enumerate com contador manual para verificar indices
+let last_i = -1
+let data = ["x", "y", "z", "w"]
+for i, d in enumerate(data) {
+    last_i = i
+}
+print(last_i)  # 3
+
+## 18. Enumerate com condição no índice
+let words = ["zero", "one", "two", "three", "four"]
+for i, w in enumerate(words) {
+    if (i >= 2) {
+        if (i <= 3) {
+            print(w)
+        }
+    }
+}
+# two
+# three
+
+## 19. Enumerate com soma de índices
+let idx_sum = 0
+for i, v in enumerate(range(10)) {
+    idx_sum = idx_sum + i
+}
+print(idx_sum)  # 45
+
+## 20. Enumerate com break no meio e verificação
+let collected = [0, 0, 0]
+let ci = 0
+for i, v in enumerate(range(1, 100)) {
+    if (v > 3) {
+        break
+    }
+    collected[ci] = v
+    ci++
+}
+print(collected)  # [1, 2, 3]

@@ -1,0 +1,132 @@
+use figtest
+
+# test/assertEq - verifica se dois valores são iguais, se não for, o teste falha
+figtest.test("Soma de inteiros", fn() {
+    let x = 2 + 2
+    figtest.assertEq(x, 4)
+})
+
+## describe - descreve um grupo de testes relacionados
+figtest.describe("Testes de string", fn() {
+    figtest.test("Concatenação", fn() {
+        let s = "Hello, " + "world!"
+        figtest.assertEq(s, "Hello, world!")
+    })
+    
+    figtest.test("Interpolação", fn() {
+        let name = "Alice"
+        let greeting = "Hello, " + name + "!"
+        figtest.assertEq(greeting, "Hello, Alice!")
+    })
+})
+
+## skip - marca o teste como ignorado, não executa
+figtest.skip("Teste de multiplicação", fn() {
+    let x = 3 * 4
+    figtest.assertEq(x, 12)
+})
+
+## only - executa apenas este teste, ignora os outros
+# figtest.only("Teste de divisão", fn() {
+#     let x = 10 / 2
+#     figtest.assertEq(x, 5)
+# })
+
+## Asserts
+## assert(cond, msg?)
+figtest.test("Assert simples", fn() {
+    let x = 5
+    figtest.assert(x > 0, "x deve ser positivo")
+})
+
+## assertEq(a, b, msg?)
+figtest.test("Assert de igualdade", fn() {
+    let s1 = "foo"
+    let s2 = "foo"
+    figtest.assertEq(s1, s2, "As strings devem ser iguais")
+})
+
+## figtest.assertNeq(a, b, msg?)
+figtest.test("Assert de desigualdade", fn() {
+    let a = 10
+    let b = 20
+    figtest.assertNeq(a, b, "a e b devem ser diferentes")
+})
+
+## figtest.assertError(fn, msg?)
+figtest.test("Assert de erro", fn() {
+    figtest.assertError(fn() {
+        let x = 1 / 0
+    }, "Divisão por zero deve lançar erro")
+})
+
+## figtest.assertNoError(fn, msg?)
+figtest.test("Assert de não erro", fn() {
+    figtest.assertNoError(fn() {
+        let x = 1 + 1
+    }, "Operação deve ser bem-sucedida")
+})
+
+## figtest.assertNear(a, b, epsilon, msg?)
+figtest.test("Assert de aproximação", fn() {
+    let pi = 3.14159
+    figtest.assertNear(pi, 3.14, 0.01, "Pi deve ser aproximadamente 3.14")
+})
+
+## figtest.assertContains(container, item, msg?)
+figtest.test("Assert de contenção", fn() {
+    let arr = [1, 2, 3]
+    figtest.assertContains(arr, 2, "Array deve conter o número 2")
+})
+
+## figtest.assertType(val, typeName, msg?)
+figtest.test("Assert de tipo", fn() {
+    let x = "hello"
+    figtest.assertType(x, "string", "x deve ser do tipo string")
+})
+
+## figtest.assertLength(val, len, msg?)
+figtest.test("Assert de comprimento", fn() {
+    let arr = [1, 2, 3]
+    figtest.assertLength(arr, 3, "Array deve ter comprimento 3")
+})
+
+
+# Hooks
+# figtest.beforeEach(fn)
+figtest.beforeEach(fn() {
+    print("Executando antes de cada teste")
+})
+
+# figtest.afterEach(fn)
+figtest.afterEach(fn() {
+    print("Executando depois de cada teste")
+})
+
+# figtest.beforeAll(fn)
+figtest.beforeAll(fn() {
+    print("Executando antes de todos os testes")
+})
+
+# figtest.afterAll(fn)
+figtest.afterAll(fn() {
+    print("Executando depois de todos os testes")
+})
+
+## Relatórios e Utilitários
+
+# figtest.summary() - retorna texto com resumo dos testes
+# figtest.reset() - limpa os testes registrados
+# figtest.count() - retorna número de testes registrados
+# figtest.passed() - retorna número de testes que passaram
+# figtest.failed() - retorna número de testes que falharam
+# figtest.skipped() - retorna número de testes que foram ignorados
+
+## CLI
+
+# fig test
+
+# Procura:
+
+#     tests/*.fig — todos os arquivos na pasta tests/
+#     **/*_test.fig — qualquer arquivo com sufixo _test.fig no projeto

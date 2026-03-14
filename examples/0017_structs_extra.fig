@@ -1,0 +1,98 @@
+# Testes extras de structs
+
+# Struct com contador e lógica interna
+struct Placar {
+    jogador
+    pontos = 0
+    faltas = 0
+
+    fn init(nome) {
+        this.jogador = nome
+    }
+
+    fn marcar(pts) {
+        this.pontos = this.pontos + pts
+    }
+
+    fn falta() {
+        this.faltas = this.faltas + 1
+    }
+
+    fn resumo() {
+        return this.jogador
+    }
+
+    fn total() {
+        return this.pontos - this.faltas
+    }
+}
+
+let p1 = Placar("Ana")
+p1.marcar(10)
+p1.marcar(5)
+p1.falta()
+print(p1.resumo())    # Ana
+print(p1.total())     # 14
+
+# Struct com lógica condicional em métodos
+struct Cofre {
+    senha
+    aberto = false
+
+    fn init(senha) {
+        this.senha = senha
+    }
+
+    fn tentar(tentativa) {
+        if (tentativa == this.senha) {
+            this.aberto = true
+            return true
+        }
+        return false
+    }
+
+    fn estado() {
+        if (this.aberto) {
+            return "aberto"
+        }
+        return "fechado"
+    }
+}
+
+let c = Cofre(1234)
+print(c.estado())           # fechado
+print(c.tentar(0000))       # false
+print(c.tentar(1234))       # true
+print(c.estado())           # aberto
+
+# Struct passada como argumento para outra struct
+struct Carro {
+    modelo
+    velocidade = 0
+
+    fn init(modelo) {
+        this.modelo = modelo
+    }
+
+    fn acelerar(quanto) {
+        this.velocidade = this.velocidade + quanto
+    }
+
+    fn info() {
+        return this.modelo
+    }
+}
+
+let meuCarro = Carro("Fusca")
+meuCarro.acelerar(60)
+meuCarro.acelerar(20)
+print(meuCarro.info())          # Fusca
+print(meuCarro.velocidade)      # 80
+
+# Múltiplas instâncias independentes
+let a = Carro("Gol")
+let b = Carro("Civic")
+a.acelerar(100)
+b.acelerar(50)
+print(a.velocidade)  # 100
+print(b.velocidade)  # 50

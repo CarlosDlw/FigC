@@ -1,0 +1,15 @@
+use "./math_ext"
+
+## @param x int
+## @param y int
+## @return int
+fn sum_of_squares(x, y) {
+    return math_ext.square(x) + math_ext.square(y)
+}
+
+## @param x int
+## @param y int
+## @return int
+fn sum_of_cubes(x, y) {
+    return math_ext.cube(x) + math_ext.cube(y)
+}

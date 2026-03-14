@@ -1,0 +1,306 @@
+## 1. Match básico com inteiros
+let x = 2
+match x {
+    1 => { print("um") }
+    2 => { print("dois") }
+    3 => { print("tres") }
+    _ => { print("outro") }
+}
+# dois
+
+## 2. Wildcard como padrão coringa
+let cor = "roxo"
+match cor {
+    "vermelho" => { print("Red") }
+    "azul" => { print("Blue") }
+    _ => { print("Outra cor") }
+}
+# Outra cor
+
+## 3. Match como expressão (atribuição)
+let valor = 1
+let resultado = match valor {
+    1 => "um"
+    2 => "dois"
+    _ => "outro"
+}
+print(resultado)  # um
+
+## 4. Multi-pattern com vírgula
+let n = 5
+match n {
+    1, 3, 5 => { print("impar") }
+    2, 4, 6 => { print("par") }
+    _ => { print("outro") }
+}
+# impar
+
+## 5. Match com expressão como subject
+let a = 3
+let b = 2
+match a + b {
+    4 => { print("quatro") }
+    5 => { print("cinco") }
+    6 => { print("seis") }
+    _ => { print("outro") }
+}
+# cinco
+
+## 6. Match com strings
+let lang = "fig"
+match lang {
+    "python" => { print("cobra") }
+    "javascript" => { print("cafe") }
+    "fig" => { print("figo") }
+    _ => { print("desconhecido") }
+}
+# figo
+
+## 7. Match com booleanos
+let flag = true
+match flag {
+    true => { print("verdadeiro") }
+    false => { print("falso") }
+    _ => { print("outro") }
+}
+# verdadeiro
+
+## 8. Match com null
+let nada = null
+match nada {
+    null => { print("nulo") }
+    _ => { print("algo") }
+}
+# nulo
+
+## 9. Match expressão com multi-pattern
+let grade = 3
+let level = match grade {
+    1, 2 => "baixo"
+    3, 4 => "medio"
+    5 => "alto"
+    _ => "invalido"
+}
+print(level)  # medio
+
+## 10. Match com cálculos nos padrões
+let val = 10
+match val {
+    2 + 3 => { print("cinco") }
+    5 * 2 => { print("dez") }
+    _ => { print("outro") }
+}
+# dez
+
+## 11. Match dentro de for
+for i in range(4) {
+    match i {
+        0 => { print("zero") }
+        1 => { print("um") }
+        2 => { print("dois") }
+        _ => { print("muitos") }
+    }
+}
+# zero
+# um
+# dois
+# muitos
+
+## 12. Match expressão dentro de for
+for i in range(3) {
+    let nome = match i {
+        0 => "primeiro"
+        1 => "segundo"
+        _ => "outro"
+    }
+    print(nome)
+}
+# primeiro
+# segundo
+# outro
+
+## 13. Match com variável nos padrões
+let target = 42
+let magic = 42
+match target {
+    magic => { print("magico") }
+    _ => { print("normal") }
+}
+# magico
+
+## 14. Match somente wildcard
+let q = 999
+match q {
+    _ => { print("sempre") }
+}
+# sempre
+
+## 15. Match expressão somente wildcard
+let r = match 123 {
+    _ => "default"
+}
+print(r)  # default
+
+## 16. Multi-pattern com strings
+let fruta = "banana"
+match fruta {
+    "maca", "pera" => { print("pome") }
+    "banana", "manga" => { print("tropical") }
+    _ => { print("outra") }
+}
+# tropical
+
+## 17. Match com negativo
+let temp = -5
+match temp {
+    -10 => { print("muito frio") }
+    -5 => { print("frio") }
+    0 => { print("zero") }
+    _ => { print("outro") }
+}
+# frio
+
+## 18. Match com float
+let pi = 3.14
+match pi {
+    2.71 => { print("euler") }
+    3.14 => { print("pi") }
+    _ => { print("outro") }
+}
+# pi
+
+## 19. Match com bloco contendo múltiplas linhas
+let code = 2
+match code {
+    1 => {
+        let msg = "hello"
+        print(msg)
+    }
+    2 => {
+        let first = "world"
+        let second = "!"
+        print(first + second)
+    }
+    _ => { print("?") }
+}
+# world!
+
+## 20. Match expressão atribuída e usada em cálculo
+let base = 3
+let mult = match base {
+    1 => 10
+    2 => 20
+    3 => 30
+    _ => 0
+}
+print(mult * 2)  # 60
+
+## 21. Match com escopo (variável interna não vaza)
+let s = 1
+match s {
+    1 => {
+        let interno = "dentro"
+        print(interno)
+    }
+    _ => { print("fora") }
+}
+# dentro
+
+## 22. Match encadeado em expressão
+let c1 = 1
+let c2 = 2
+let res1 = match c1 {
+    1 => "A"
+    _ => "X"
+}
+let res2 = match c2 {
+    2 => "B"
+    _ => "Y"
+}
+print(res1 + res2)  # AB
+
+## 23. Match com último padrão antes do wildcard
+let num = 100
+match num {
+    1 => { print("um") }
+    50 => { print("cinquenta") }
+    100 => { print("cem") }
+    _ => { print("outro") }
+}
+# cem
+
+## 24. Match onde wildcard é acionado
+let unknown = 77
+match unknown {
+    1 => { print("um") }
+    2 => { print("dois") }
+    _ => { print("nenhum") }
+}
+# nenhum
+
+## 25. Match multi-pattern com 4+ valores
+let dia = 3
+match dia {
+    1, 2, 3, 4, 5 => { print("semana") }
+    6, 7 => { print("fds") }
+    _ => { print("invalido") }
+}
+# semana
+
+## 26. Match expressão com multi-pattern extenso
+let mes = 7
+let estacao = match mes {
+    12, 1, 2 => "verao"
+    3, 4, 5 => "outono"
+    6, 7, 8 => "inverno"
+    9, 10, 11 => "primavera"
+    _ => "invalido"
+}
+print(estacao)  # inverno
+
+## 27. Match dentro de while
+let wi = 0
+while (wi < 3) {
+    match wi {
+        0 => { print("inicio") }
+        1 => { print("meio") }
+        _ => { print("fim") }
+    }
+    wi++
+}
+# inicio
+# meio
+# fim
+
+## 28. Match com subject sendo chamada de função
+let items = range(3)
+match items[1] {
+    0 => { print("zero") }
+    1 => { print("um") }
+    _ => { print("outro") }
+}
+# um
+
+## 29. Match expressão como argumento de print
+print(match 1 {
+    1 => "SIM"
+    _ => "NAO"
+})
+# SIM
+
+## 30. Match complexo: combinando expressão + statement
+let nota = 8
+let conceito = match nota {
+    10 => "A+"
+    9 => "A"
+    8 => "B"
+    7 => "C"
+    _ => "D"
+}
+match conceito {
+    "A+", "A" => { print("excelente") }
+    "B" => { print("bom") }
+    "C" => { print("regular") }
+    _ => { print("insuficiente") }
+}
+# bom

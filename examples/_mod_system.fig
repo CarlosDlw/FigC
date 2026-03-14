@@ -1,0 +1,71 @@
+use system
+
+# === Command Execution ===
+print("--- exec ---")
+let out = system.exec("echo hello_fig")
+print("exec echo:", out)
+
+let ls = system.exec("ls -1 examples/*.fig | head -3")
+print("exec ls (3 files):", ls)
+
+print("--- execAll ---")
+let result = system.execAll("echo stdout_test && echo stderr_test >&2")
+print("stdout:", result.stdout)
+print("stderr:", result.stderr)
+print("exitCode:", result.exitCode)
+
+let fail = system.execAll("ls /nonexistent_dir_xyz 2>&1")
+print("fail exitCode:", fail.exitCode)
+
+print("--- which ---")
+let bash = system.which("bash")
+print("which bash:", bash)
+
+let nope = system.which("nonexistent_cmd_xyz_12345")
+print("which missing:", nope)
+
+# === Script Arguments ===
+print("--- args ---")
+let args = system.args
+print("args is list:", args != null)
+print("args[0]:", args[0])
+
+# === User Information ===
+print("--- user ---")
+let user = system.user()
+print("user:", user)
+
+print("uid:", system.uid())
+print("gid:", system.gid())
+
+let sh = system.shell()
+print("shell:", sh)
+
+print("isRoot:", system.isRoot())
+
+# === System Information ===
+print("--- sysinfo ---")
+let cpus = system.cpuCount()
+print("cpuCount:", cpus)
+print("cpuCount > 0:", cpus > 0)
+
+let total = system.totalMem()
+print("totalMem > 0:", total > 0)
+
+let free = system.freeMem()
+print("freeMem > 0:", free > 0)
+
+let up = system.uptime()
+print("uptime > 0:", up > 0)
+
+let load = system.loadAvg()
+print("loadAvg:", load)
+
+let loc = system.locale()
+print("locale:", loc)
+
+# === Process Control ===
+print("--- process ---")
+# open() — skipping in test to avoid opening a browser
+
+print("--- done ---")

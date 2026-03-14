@@ -1,0 +1,39 @@
+let a = 1
+if (true) {
+    let a = 2       # variável nova, só existe neste bloco
+    print(a)        # 2
+}
+print(a)            # 1 (a original não mudou)
+
+let x = 10
+if (true) {
+    print(x)        # 10 (acessa do escopo externo)
+}
+
+print((1 > 0) ? 3 : 4)        # 3
+print(false ? 1 : true ? 2 : 3)  # 2  (aninhamento direito)
+
+let data = {value: 42} ? "tem valor" : "sem valor"
+
+print(data)  # tem valor
+
+let idade = 18
+
+if (idade >= 18) {
+    print("Maior de idade")
+} elif (idade >= 12) {
+    print("Adolescente")
+} else {
+    print("Criança")
+}
+
+let j = 10
+
+if (j > 0) {
+    if (j > 5) {
+        print("Maior que 5")
+    } else {
+        print("Entre 1 e 5")
+    }
+}
+

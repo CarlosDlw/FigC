@@ -1,0 +1,11 @@
+## @param x int
+## @return int
+fn square(x) {
+    return x * x
+}
+
+## @param x int
+## @return int
+fn cube(x) {
+    return x * x * x
+}

@@ -1,0 +1,63 @@
+use crypto
+
+# === Hashing ===
+let md5_hash = crypto.md5("hello")
+print("md5('hello'):", md5_hash)
+
+let sha1_hash = crypto.sha1("hello")
+print("sha1('hello'):", sha1_hash)
+
+let sha256_hash = crypto.sha256("hello")
+print("sha256('hello'):", sha256_hash)
+
+let sha512_hash = crypto.sha512("hello")
+print("sha512('hello'):", sha512_hash)
+
+# === HMAC ===
+let hmac_256 = crypto.hmac("sha256", "secret", "hello")
+print("hmac-sha256:", hmac_256)
+
+let hmac_512 = crypto.hmac("sha512", "secret", "hello")
+print("hmac-sha512:", hmac_512)
+
+# === Base64 ===
+let encoded = crypto.base64Encode("Hello, World!")
+print("base64Encode:", encoded)
+
+let decoded = crypto.base64Decode(encoded)
+print("base64Decode:", decoded)
+
+# === Hex ===
+let hex = crypto.hexEncode("ABC")
+print("hexEncode('ABC'):", hex)
+
+let unhex = crypto.hexDecode(hex)
+print("hexDecode:", unhex)
+
+# === Random ===
+let rb = crypto.randomBytes(16)
+print("randomBytes(16):", rb)
+
+let ri = crypto.randomInt(1, 100)
+print("randomInt(1,100):", ri)
+
+let id = crypto.uuid()
+print("uuid:", id)
+
+# === Constant-time Comparison ===
+let eq1 = crypto.constantTimeEqual("abc", "abc")
+print("constantTimeEqual('abc','abc'):", eq1)
+
+let eq2 = crypto.constantTimeEqual("abc", "xyz")
+print("constantTimeEqual('abc','xyz'):", eq2)
+
+# === PBKDF2 ===
+let key = crypto.pbkdf2("password", "salt", 1000, 32)
+print("pbkdf2(sha256):", key)
+
+let key512 = crypto.pbkdf2("password", "salt", 1000, 64, "sha512")
+print("pbkdf2(sha512):", key512)
+
+# === CRC-32 ===
+let crc = crypto.crc32("hello")
+print("crc32('hello'):", crc)

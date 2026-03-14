@@ -1,0 +1,187 @@
+use arrays
+
+# ===== Acesso e Informação =====
+
+print("--- len ---")
+print(arrays.len([1, 2, 3]))          # 3
+print(arrays.len([]))                  # 0
+
+print("--- get ---")
+let a = [10, 20, 30]
+print(arrays.get(a, 1))               # 20
+print(arrays.get(a, 99, -1))          # -1
+print(arrays.get(a, 99))              # null
+
+print("--- first ---")
+print(arrays.first([5, 6, 7]))        # 5
+print(arrays.first([]))               # null
+
+print("--- last ---")
+print(arrays.last([5, 6, 7]))         # 7
+print(arrays.last([]))                # null
+
+print("--- isEmpty ---")
+print(arrays.isEmpty([]))             # true
+print(arrays.isEmpty([1]))            # false
+
+# ===== Adição e Remoção =====
+
+print("--- push ---")
+let b = [1, 2]
+b = arrays.push(b, 3)
+print(b)                              # [1, 2, 3]
+
+print("--- pop ---")
+let c = [1, 2, 3]
+let popped = arrays.pop(c)
+print(popped)                         # 3
+
+print("--- unshift ---")
+let d = [2, 3]
+d = arrays.unshift(d, 1)
+print(d)                              # [1, 2, 3]
+
+print("--- shift ---")
+let e = [1, 2, 3]
+let shifted = arrays.shift(e)
+print(shifted)                        # 1
+
+print("--- insert ---")
+let f = [1, 3]
+f = arrays.insert(f, 1, 2)
+print(f)                              # [1, 2, 3]
+
+print("--- remove ---")
+let g = [10, 20, 30]
+let removed = arrays.remove(g, 1)
+print(removed)                        # 20
+
+print("--- clear ---")
+let h = [1, 2, 3]
+h = arrays.clear(h)
+print(h)                              # []
+
+# ===== Busca =====
+
+print("--- indexOf ---")
+print(arrays.indexOf([10, 20, 30], 20))   # 1
+print(arrays.indexOf([10, 20, 30], 99))   # -1
+
+print("--- lastIndexOf ---")
+print(arrays.lastIndexOf([1, 2, 1, 3], 1))   # 2
+
+print("--- contains ---")
+print(arrays.contains([1, 2, 3], 2))      # true
+print(arrays.contains([1, 2, 3], 99))     # false
+
+print("--- find ---")
+let found = arrays.find([1, 5, 12, 3], fn(x) { return x > 10 })
+print(found)                               # 12
+
+print("--- findIndex ---")
+print(arrays.findIndex([1, 5, 12], fn(x) { return x > 4 }))   # 1
+
+print("--- count ---")
+print(arrays.count([1, 2, 3, 4, 5], fn(x) { return x > 3 }))  # 2
+
+# ===== Transformação =====
+
+print("--- map ---")
+print(arrays.map([1, 2, 3], fn(x) { return x * 2 }))          # [2, 4, 6]
+
+print("--- filter ---")
+print(arrays.filter([1, 2, 3, 4, 5], fn(x) { return x > 3 })) # [4, 5]
+
+print("--- reduce ---")
+let sum = arrays.reduce([1, 2, 3, 4], fn(acc, x) { return acc + x }, 0)
+print(sum)                                                      # 10
+
+print("--- forEach ---")
+arrays.forEach(["a", "b", "c"], fn(el, i) {
+    print(str(i) + ": " + el)
+})
+# 0: a
+# 1: b
+# 2: c
+
+print("--- flat ---")
+print(arrays.flat([[1, 2], [3, 4], [5]]))   # [1, 2, 3, 4, 5]
+
+print("--- flatMap ---")
+print(arrays.flatMap([1, 2, 3], fn(x) { return [x, x * 10] }))  # [1, 10, 2, 20, 3, 30]
+
+# ===== Ordenação =====
+
+print("--- sort ---")
+let s1 = [3, 1, 2]
+s1 = arrays.sort(s1)
+print(s1)                              # [1, 2, 3]
+
+let s2 = [3, 1, 2]
+s2 = arrays.sort(s2, fn(a, b) { return b - a })
+print(s2)                              # [3, 2, 1]
+
+print("--- reverse ---")
+let r = [1, 2, 3]
+r = arrays.reverse(r)
+print(r)                               # [3, 2, 1]
+
+# ===== Fatiamento e Combinação =====
+
+print("--- slice ---")
+print(arrays.slice([10, 20, 30, 40], 1, 3))   # [20, 30]
+print(arrays.slice([10, 20, 30, 40], 2))       # [30, 40]
+
+print("--- concat ---")
+print(arrays.concat([1, 2], [3, 4]))           # [1, 2, 3, 4]
+
+print("--- join ---")
+print(arrays.join(["a", "b", "c"], "-"))       # a-b-c
+print(arrays.join([1, 2, 3]))                  # 1,2,3
+
+print("--- zip ---")
+print(arrays.zip([1, 2, 3], ["a", "b", "c"])) # [[1, a], [2, b], [3, c]]
+
+print("--- chunk ---")
+print(arrays.chunk([1, 2, 3, 4, 5], 2))       # [[1, 2], [3, 4], [5]]
+
+# ===== Predicados =====
+
+print("--- every ---")
+print(arrays.every([2, 4, 6], fn(x) { return x % 2 == 0 }))     # true
+print(arrays.every([2, 3, 6], fn(x) { return x % 2 == 0 }))     # false
+
+print("--- some ---")
+print(arrays.some([1, 3, 4], fn(x) { return x % 2 == 0 }))      # true
+print(arrays.some([1, 3, 5], fn(x) { return x % 2 == 0 }))      # false
+
+# ===== Conjuntos =====
+
+print("--- unique ---")
+print(arrays.unique([1, 2, 2, 3, 1]))         # [1, 2, 3]
+
+print("--- diff ---")
+print(arrays.diff([1, 2, 3, 4], [2, 4]))      # [1, 3]
+
+print("--- intersect ---")
+print(arrays.intersect([1, 2, 3], [2, 3, 4])) # [2, 3]
+
+# ===== Cópia =====
+
+print("--- clone ---")
+let orig = [1, 2, 3]
+let copy = arrays.clone(orig)
+copy = arrays.push(copy, 4)
+print(orig)                                    # [1, 2, 3]
+print(copy)                                    # [1, 2, 3, 4]
+
+# ===== Matemática =====
+
+print("--- sum ---")
+print(arrays.sum([1, 2, 3, 4]))               # 10
+
+print("--- min ---")
+print(arrays.min([5, 2, 8, 1]))               # 1
+
+print("--- max ---")
+print(arrays.max([5, 2, 8, 1]))               # 8

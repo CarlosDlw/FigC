@@ -1,0 +1,9 @@
+## Greeting module
+
+fn hello(name) {
+    return "Hello, " + name + "!"
+}
+
+fn goodbye(name) {
+    return "Goodbye, " + name + "!"
+}

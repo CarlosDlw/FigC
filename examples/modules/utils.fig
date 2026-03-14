@@ -1,0 +1,14 @@
+## @param x int
+## @param y int
+## @return int
+fn soma(x, y) {
+    return x + y
+}
+
+## @param x int
+## @return int
+fn double(x) {
+    return x * 2
+}
+
+let PI = 3.14159

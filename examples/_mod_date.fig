@@ -1,0 +1,74 @@
+use date
+
+# === Obtenção ===
+let ts = date.now()
+print("now:", ts)
+
+let ms = date.nowMs()
+print("nowMs:", ms)
+
+print("today:", date.today())
+print("clock:", date.clock())
+
+# === Componentes ===
+print("year:", date.year())
+print("month:", date.month())
+print("day:", date.day())
+print("hour:", date.hour())
+print("minute:", date.minute())
+print("second:", date.second())
+print("weekday:", date.weekday())
+print("yearday:", date.yearday())
+
+# com timestamp específico: 2021-01-01 00:00:00 UTC
+let ts2021 = date.make(2021, 1, 1)
+print("year(2021-01-01):", date.year(ts2021))
+print("month(2021-01-01):", date.month(ts2021))
+
+# === Construção ===
+let made = date.make(2026, 3, 13, 14, 30, 0)
+print("make(2026,3,13,14,30,0):", made)
+
+let made2 = date.make(2026, 12, 25)
+print("make(2026,12,25):", made2)
+
+# === Formatação ===
+let fmt = date.format(ts, "%Y-%m-%d %H:%M:%S")
+print("format:", fmt)
+
+let fmt2 = date.format(ts, "%d/%m/%Y")
+print("format(d/m/Y):", fmt2)
+
+let fmt3 = date.format(ts, "%A, %B %d")
+print("format(weekday, month):", fmt3)
+
+# === Parsing ===
+let parsed = date.parse("2026-03-13", "%Y-%m-%d")
+print("parse('2026-03-13'):", parsed)
+
+# === Aritmética ===
+let plus1h = date.addHours(ts, 1)
+print("addHours(1):", plus1h)
+
+let plus7d = date.addDays(ts, 7)
+print("addDays(7):", plus7d)
+
+let a = date.make(2026, 3, 15)
+let b = date.make(2026, 3, 13)
+print("diff (15 mar - 13 mar):", date.diff(a, b))
+print("diffDays:", date.diffDays(a, b))
+
+# === Informação ===
+print("isLeapYear(2024):", date.isLeapYear(2024))
+print("isLeapYear(2026):", date.isLeapYear(2026))
+
+print("daysInMonth(2026, 2):", date.daysInMonth(2026, 2))
+print("daysInMonth(2024, 2):", date.daysInMonth(2024, 2))
+print("daysInMonth(2026, 7):", date.daysInMonth(2026, 7))
+
+# === UTC / Local ===
+let utc = date.toUTC(ts)
+print("toUTC:", utc)
+
+let loc = date.toLocal(ts)
+print("toLocal:", loc)

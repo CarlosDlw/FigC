@@ -1,0 +1,33 @@
+# 0020 — async / await basics
+
+# Simple async function
+async fn compute(x) {
+    return x * 2
+}
+
+# Calling an async fn returns a future
+let future = compute(21)
+print(future)   # <future:pending>
+
+# await resolves the future
+let result = await compute(10)
+print(result)   # 20
+
+# Multiple sequential awaits
+let a = await compute(3)
+let b = await compute(4)
+print(a + b)   # 14
+
+# Await on non-future passes through
+let c = await 42
+print(c)   # 42
+
+# Async fn with multiple operations
+async fn add_doubled(x, y) {
+    let dx = await compute(x)
+    let dy = await compute(y)
+    return dx + dy
+}
+
+let sum = await add_doubled(5, 7)
+print(sum)   # 24

@@ -1,0 +1,147 @@
+## 1. Enum básico (auto-numerado a partir de 0)
+enum Cor {
+    Vermelho,
+    Verde,
+    Azul,
+    Amarelo,
+    Branco,
+    Preto
+}
+
+let c = Cor.Verde
+print(c)         # Cor.Verde
+print(int(c))    # 1 (auto: 0, 1, 2, 3, 4, 5)
+
+## 2. Comparação de enums
+let semaforo = Cor.Vermelho
+
+if (semaforo == Cor.Vermelho) {
+    print("Pare!")
+}
+# Pare!
+
+if (semaforo != Cor.Verde) {
+    print("Nao e verde")
+}
+# Nao e verde
+
+## 3. Enum com match
+let cor = Cor.Azul
+
+match cor {
+    Cor.Vermelho => { print("parar") }
+    Cor.Verde    => { print("seguir") }
+    Cor.Amarelo  => { print("atencao") }
+    Cor.Azul     => { print("ceu") }
+    _            => { print("outra cor") }
+}
+# ceu
+
+## 4. Enums diferentes não se misturam
+enum Fruta {
+    Maca,
+    Banana,
+    Uva,
+    Laranja
+}
+
+let f = Fruta.Banana
+print(f == Cor.Verde)   # false
+print(f == Fruta.Uva)   # false
+print(f == Fruta.Banana) # true
+
+## 5. Enum com valores inteiros explícitos
+enum HttpStatus {
+    Ok = 200,
+    Created = 201,
+    BadRequest = 400,
+    NotFound = 404,
+    InternalError = 500
+}
+
+let status = HttpStatus.NotFound
+print(status)       # HttpStatus.NotFound
+print(int(status))  # 404
+
+## 6. Enum com valores string
+enum Extensao {
+    Fig = ".fig",
+    Toml = ".toml",
+    Json = ".json",
+    Yaml = ".yaml"
+}
+
+let ext = Extensao.Fig
+print(ext)          # Extensao.Fig
+print(str(ext))     # .fig
+
+## 7. Enum com valores float
+enum Constante {
+    Pi = 3.14159,
+    Euler = 2.71828,
+    Phi = 1.61803
+}
+
+let c = Constante.Pi
+print(c)            # Constante.Pi
+print(float(c))     # 3.14159
+
+## 8. Enum com valores booleanos
+enum Permissao {
+    Admin = true,
+    Usuario = true,
+    Visitante = false,
+    Banido = false
+}
+
+let p = Permissao.Visitante
+print(p)            # Permissao.Visitante
+print(bool(p))      # false
+
+## 9. Auto-incremento a partir de valor inicial
+enum DiaSemana {
+    Segunda = 1,
+    Terca,
+    Quarta,
+    Quinta,
+    Sexta,
+    Sabado,
+    Domingo
+}
+
+let hoje = DiaSemana.Sexta
+print(int(hoje))  # 5 (auto: 1, 2, 3, 4, 5, 6, 7)
+
+match hoje {
+    DiaSemana.Segunda, DiaSemana.Terca, DiaSemana.Quarta,
+    DiaSemana.Quinta, DiaSemana.Sexta => { print("dia util") }
+    DiaSemana.Sabado, DiaSemana.Domingo => { print("fim de semana") }
+    _ => { print("desconhecido") }
+}
+# dia util
+
+## 10. Enum com match e função
+fn descrever_ext(e) {
+    match e {
+        Extensao.Fig  => { return "codigo fonte fig" }
+        Extensao.Toml => { return "configuracao toml" }
+        Extensao.Json => { return "dados json" }
+        Extensao.Yaml => { return "dados yaml" }
+        _ => { return "desconhecido" }
+    }
+}
+
+print(descrever_ext(Extensao.Toml))  # configuracao toml
+
+## 11. Flags com potências de 2
+enum Flag {
+    Read = 1,
+    Write = 2,
+    Execute = 4,
+    Admin = 8
+}
+
+print(int(Flag.Read))     # 1
+print(int(Flag.Write))    # 2
+print(int(Flag.Execute))  # 4
+print(int(Flag.Admin))    # 8

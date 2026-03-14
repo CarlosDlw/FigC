@@ -1,0 +1,6 @@
+# Error: duplicate variants in enum
+enum Color {
+    RED
+    GREEN
+    RED
+}

@@ -1,0 +1,23 @@
+# File module imports
+
+use "./modules/utils"
+use "./modules/greet"
+use "./modules/advanced"
+
+# Test function calls
+let result = utils.soma(10, 20)
+print(result)  # 30
+
+let doubled = utils.double(7)
+print(doubled)  # 14
+
+# Test variable access
+print(utils.PI)  # 3.14159
+
+# Test greet module
+print(greet.hello("World"))    # Hello, World!
+print(greet.goodbye("World"))  # Goodbye, World!
+
+# Transitive import: advanced imports math_ext
+print(advanced.sum_of_squares(3, 4))  # 25
+print(advanced.sum_of_cubes(2, 3))    # 35

@@ -1,0 +1,142 @@
+use path
+
+# === 1. Componentes ===
+print("--- basename ---")
+print(path.basename("/home/user/docs/file.txt"))
+# file.txt
+
+print("--- dirname ---")
+print(path.dirname("/home/user/docs/file.txt"))
+# /home/user/docs
+
+print("--- extname ---")
+print(path.extname("/home/user/docs/file.tar.gz"))
+# .gz
+
+print("--- stem ---")
+print(path.stem("/home/user/docs/file.txt"))
+# file
+
+print("--- parse ---")
+let p = path.parse("/home/user/docs/file.txt")
+print(p.root)
+# /
+print(p.dir)
+# /home/user/docs
+print(p.base)
+# file.txt
+print(p.ext)
+# .txt
+print(p.name)
+# file
+
+print("--- format ---")
+print(path.format({dir: "/home/user", base: "report.pdf"}))
+# /home/user/report.pdf
+
+print("--- format (name + ext) ---")
+print(path.format({dir: "/tmp", name: "data", ext: ".csv"}))
+# /tmp/data.csv
+
+print("--- segments ---")
+print(path.segments("/home/user/docs/file.txt"))
+# [home, user, docs, file.txt]
+
+# === 2. Construção ===
+print("--- join ---")
+print(path.join("home", "user", "docs", "file.txt"))
+# home/user/docs/file.txt
+
+print("--- join (with . and ..) ---")
+print(path.join("/home", "user", "..", "admin", ".", "docs"))
+# /home/admin/docs
+
+print("--- normalize ---")
+print(path.normalize("/home/user/../admin/./docs//file.txt"))
+# /home/admin/docs/file.txt
+
+print("--- resolve ---")
+let resolved = path.resolve("subdir", "file.txt")
+print(path.isAbsolute(resolved))
+# true
+
+print("--- relative ---")
+print(path.relative("/home/user/docs", "/home/user/photos/vacation"))
+# ../photos/vacation
+
+# === 3. Consulta ===
+print("--- isAbsolute ---")
+print(path.isAbsolute("/home/user"))
+# true
+print(path.isAbsolute("relative/path"))
+# false
+
+print("--- isRelative ---")
+print(path.isRelative("relative/path"))
+# true
+
+print("--- hasExt ---")
+print(path.hasExt("file.txt"))
+# true
+print(path.hasExt("file.txt", ".txt"))
+# true
+print(path.hasExt("file.txt", "md"))
+# false
+print(path.hasExt("Makefile"))
+# false
+
+# === 4. Transformação ===
+print("--- changeExt ---")
+print(path.changeExt("/docs/report.txt", ".md"))
+# /docs/report.md
+
+print("--- removeExt ---")
+print(path.removeExt("/docs/report.txt"))
+# /docs/report
+
+print("--- expand ---")
+print(path.isAbsolute(path.expand("~/projects")))
+# true
+
+print("--- addSep ---")
+print(path.addSep("/home/user"))
+# /home/user/
+
+print("--- removeSep ---")
+print(path.removeSep("/home/user/"))
+# /home/user
+
+# === 5. Sistema ===
+print("--- cwd ---")
+print(path.isAbsolute(path.cwd()))
+# true
+
+print("--- home ---")
+print(path.isAbsolute(path.home()))
+# true
+
+print("--- sep ---")
+print(path.sep)
+# /
+
+print("--- delimiter ---")
+print(path.delimiter)
+# :
+
+# === 6. Utilitários ===
+print("--- commonPrefix ---")
+print(path.commonPrefix("/home/user/docs", "/home/user/photos"))
+# /home/user
+
+print("--- glob ---")
+print(path.glob("file.txt", "*.txt"))
+# true
+print(path.glob("file.txt", "*.md"))
+# false
+print(path.glob("src/main.c", "src/*.c"))
+# true
+
+print("--- tempDir ---")
+let tmp = path.tempDir()
+print(path.isAbsolute(tmp))
+# true

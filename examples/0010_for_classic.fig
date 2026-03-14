@@ -1,0 +1,242 @@
+## Test 1: basic for loop
+let result1 = ""
+for (let i = 0; i < 5; i++) {
+    result1 += i
+}
+print("Test 1:", result1 == "01234" ? "PASS" : "FAIL")
+
+## Test 2: for with no init, no update (manual)
+let j = 0
+let result2 = ""
+for (; j < 3;) {
+    result2 += j
+    j++
+}
+print("Test 2:", result2 == "012" ? "PASS" : "FAIL")
+
+## Test 3: for with no init, update in header
+j = 0
+let result3 = ""
+for (; j < 3; j++) {
+    result3 += j
+}
+print("Test 3:", result3 == "012" ? "PASS" : "FAIL")
+
+## Test 4: infinite for(;;) with break
+let count4 = 0
+for (;;) {
+    if (count4 >= 5) {
+        break
+    }
+    count4++
+}
+print("Test 4:", count4 == 5 ? "PASS" : "FAIL")
+
+## Test 5: for with continue (skip even numbers, update still runs)
+let result5 = ""
+for (let i = 0; i < 10; i++) {
+    if (i % 2 == 0) {
+        continue
+    }
+    result5 += i
+}
+print("Test 5:", result5 == "13579" ? "PASS" : "FAIL")
+
+## Test 6: for with early break
+let result6 = ""
+for (let i = 0; i < 100; i++) {
+    if (i >= 5) {
+        break
+    }
+    result6 += i
+}
+print("Test 6:", result6 == "01234" ? "PASS" : "FAIL")
+
+## Test 7: for counting down with --
+let result7 = ""
+for (let i = 5; i > 0; i--) {
+    result7 += i
+}
+print("Test 7:", result7 == "54321" ? "PASS" : "FAIL")
+
+## Test 8: nested for loops
+let result8 = 0
+for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+        result8++
+    }
+}
+print("Test 8:", result8 == 9 ? "PASS" : "FAIL")
+
+## Test 9: nested for with coordinate pairs
+let result9 = ""
+for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 2; j++) {
+        result9 += "(" + i + "," + j + ")"
+    }
+}
+print("Test 9:", result9 == "(0,0)(0,1)(1,0)(1,1)(2,0)(2,1)" ? "PASS" : "FAIL")
+
+## Test 10: for inside while
+let result10 = ""
+let w = 0
+while (w < 3) {
+    for (let k = 0; k < 2; k++) {
+        result10 += w + "" + k
+    }
+    w++
+}
+print("Test 10:", result10 == "000110112021" ? "PASS" : "FAIL")
+
+## Test 11: while inside for
+let result11 = ""
+for (let i = 0; i < 3; i++) {
+    let jj = 0
+    while (jj < 2) {
+        result11 += i + "" + jj
+        jj++
+    }
+}
+print("Test 11:", result11 == "000110112021" ? "PASS" : "FAIL")
+
+## Test 12: for with compound += step
+let result12 = ""
+for (let i = 0; i < 10; i += 2) {
+    result12 += i
+}
+print("Test 12:", result12 == "02468" ? "PASS" : "FAIL")
+
+## Test 13: for with compound -= step (counting down)
+let result13 = ""
+for (let i = 15; i > 0; i -= 3) {
+    result13 += i + " "
+}
+print("Test 13:", result13 == "15 12 9 6 3 " ? "PASS" : "FAIL")
+
+## Test 14: break in inner loop only
+let result14 = ""
+for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 10; j++) {
+        if (j >= 2) {
+            break
+        }
+        result14 += j
+    }
+    result14 += "|"
+}
+print("Test 14:", result14 == "01|01|01|" ? "PASS" : "FAIL")
+
+## Test 15: continue in inner loop only
+let result15 = ""
+for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 5; j++) {
+        if (j % 2 == 0) {
+            continue
+        }
+        result15 += j
+    }
+    result15 += "|"
+}
+print("Test 15:", result15 == "13|13|13|" ? "PASS" : "FAIL")
+
+## Test 16: for with list manipulation
+let list16 = [0, 0, 0, 0, 0]
+for (let i = 0; i < 5; i++) {
+    list16[i] = i * i
+}
+print("Test 16:", list16[0] == 0 && list16[1] == 1 && list16[2] == 4 && list16[3] == 9 && list16[4] == 16 ? "PASS" : "FAIL")
+
+## Test 17: for with object manipulation
+let obj17 = {a: 0, b: 0, c: 0}
+let keys17 = ["a", "b", "c"]
+for (let i = 0; i < 3; i++) {
+    obj17[keys17[i]] = (i + 1) * 10
+}
+print("Test 17:", obj17.a == 10 && obj17.b == 20 && obj17.c == 30 ? "PASS" : "FAIL")
+
+## Test 18: triple nested for
+let result18 = 0
+for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) {
+        for (let k = 0; k < 3; k++) {
+            result18++
+        }
+    }
+}
+print("Test 18:", result18 == 27 ? "PASS" : "FAIL")
+
+## Test 19: for with break after condition inside if
+let result19 = 0
+for (let i = 0; i < 10; i++) {
+    if (i == 3) {
+        break
+    }
+    result19 += i
+}
+print("Test 19:", result19 == 3 ? "PASS" : "FAIL")
+
+## Test 20: do-while inside for
+let result20 = ""
+for (let i = 1; i <= 3; i++) {
+    let jd = 0
+    do {
+        result20 += i + "" + jd
+        jd++
+    } while (jd < 2)
+}
+print("Test 20:", result20 == "101120213031" ? "PASS" : "FAIL")
+
+## Test 21: for(;;) with continue and break
+let result21 = ""
+let x21 = 0
+for (;;) {
+    if (x21 >= 10) {
+        break
+    }
+    if (x21 % 3 == 0) {
+        x21++
+        continue
+    }
+    result21 += x21
+    x21++
+}
+print("Test 21:", result21 == "124578" ? "PASS" : "FAIL")
+
+## Test 22: for with only condition (no init, no update)
+let v22 = 1
+let result22 = ""
+for (; v22 <= 16;) {
+    result22 += v22 + " "
+    v22 *= 2
+}
+print("Test 22:", result22 == "1 2 4 8 16 " ? "PASS" : "FAIL")
+
+## Test 23: for with only init and condition (no update)
+let result23 = 0
+for (let i = 0; ;) {
+    if (i >= 3) {
+        break
+    }
+    result23 += i
+    i++
+}
+print("Test 23:", result23 == 3 ? "PASS" : "FAIL")
+
+## Test 24: for with object accumulation
+let stats = {sum: 0, count: 0}
+for (let i = 1; i <= 10; i++) {
+    stats.sum += i
+    stats.count++
+}
+print("Test 24:", stats.sum == 55 && stats.count == 10 ? "PASS" : "FAIL")
+
+## Test 25: for with continue skipping multiples of 3
+let result25 = ""
+for (let i = 1; i <= 15; i++) {
+    if (i % 3 == 0) {
+        continue
+    }
+    result25 += i + " "
+}
+print("Test 25:", result25 == "1 2 4 5 7 8 10 11 13 14 " ? "PASS" : "FAIL")
+

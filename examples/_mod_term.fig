@@ -1,0 +1,53 @@
+use term
+use strings
+
+# === Environment ===
+print("--- environment ---")
+print("isatty:", term.isatty())
+print("supportsColor:", term.supportsColor())
+print("supportsTrueColor:", term.supportsTrueColor())
+print("envTerm:", term.envTerm())
+
+# === Terminal Size ===
+print("--- size ---")
+let sz = term.size()
+print("size:", sz.rows, "x", sz.cols)
+print("rows:", term.rows())
+print("cols:", term.cols())
+
+# === Raw Mode ===
+print("--- raw mode ---")
+print("isRaw before:", term.isRaw())
+
+# === Style Inline ===
+print("--- style inline ---")
+let styled = term.style("Hello", "red", "bold")
+print("styled length > 5:", strings.len(styled) > 5)
+
+let stripped = term.strip(styled)
+print("strip result:", stripped)
+
+let rgb_text = term.rgb("RGB", 255, 100, 0)
+print("rgb length > 3:", strings.len(rgb_text) > 3)
+
+let bgrgb_text = term.bgRgb("BG", 0, 200, 100)
+print("bgRgb length > 2:", strings.len(bgrgb_text) > 2)
+
+let c256 = term.color256("256", 196)
+print("color256 length > 3:", strings.len(c256) > 3)
+
+let bc256 = term.bgColor256("BG256", 46)
+print("bgColor256 length > 5:", strings.len(bc256) > 5)
+
+# === Timing ===
+print("--- timing ---")
+let t1 = term.now()
+print("now > 0:", t1 > 0)
+
+term.sleep(10)
+let t2 = term.now()
+print("sleep worked:", t2 > t1)
+
+# === Non-Interactive Summary ===
+print("--- done ---")
+print("term module loaded with", 71, "functions")

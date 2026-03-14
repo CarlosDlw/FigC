@@ -1,0 +1,109 @@
+struct Ponto {
+    x = 0
+    y = 0
+}
+
+struct Usuario {
+    nome       # null por padrão
+    idade      # null por padrão
+    ativo = true
+}
+
+let p = Ponto()
+print(p.x)  # 0
+print(p.y)  # 0
+
+let u = Usuario()
+u.nome = "Carlos"
+u.idade = 30
+
+print(u.nome)   # Carlos
+print(u.idade)  # 30
+print(u.ativo)  # true
+
+# Método construtor da struct
+struct Pessoa {
+    nome
+    idade
+
+    fn init(nome, idade) {
+        this.nome = nome
+        this.idade = idade
+    }
+}
+
+let p = Pessoa("Maria", 25)
+print(p.nome)   # Maria
+print(p.idade)  # 25
+
+
+## Dentro de métodos, `this` se refere à instancia atual
+struct Contador {
+    valor = 0
+
+    fn incrementar() {
+        this.valor = this.valor + 1
+    }
+
+    fn obter() {
+        return this.valor
+    }
+}
+
+let c = Contador()
+c.incrementar()
+c.incrementar()
+print(c.obter())  # 2
+
+# Métodos
+struct Retangulo {
+    largura = 0
+    altura = 0
+
+    fn init(l, a) {
+        this.largura = l
+        this.altura = a
+    }
+
+    fn area() {
+        return this.largura * this.altura
+    }
+
+    fn perimetro() {
+        return 2 * (this.largura + this.altura)
+    }
+}
+
+let r = Retangulo(5, 3)
+print(r.area())       # 15
+print(r.perimetro())  # 16
+
+# Métodos com parametros
+struct Ponto2 {
+    x = 0
+    y = 0
+
+    fn init(x, y) {
+        this.x = x
+        this.y = y
+    }
+
+    fn mover(dx, dy) {
+        this.x = this.x + dx
+        this.y = this.y + dy
+    }
+
+    fn distancia(outro) {
+        let dx = this.x - outro.x
+        let dy = this.y - outro.y
+        return math.sqrt(dx * dx + dy * dy)
+    }
+}
+
+let a = Ponto2(0, 0)
+let b = Ponto2(3, 4)
+
+a.mover(1, 1)
+print(a.x)  # 1
+print(a.y)  # 1
+

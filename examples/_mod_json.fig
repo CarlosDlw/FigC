@@ -1,0 +1,91 @@
+use json
+
+# === json.parse ===
+print("--- parse ---")
+
+# string simples
+let s = json.parse("\"hello\"")
+print("string:", s)
+
+# number inteiro
+let num = json.parse("42")
+print("int:", num)
+
+# number float
+let flt = json.parse("3.14")
+print("float:", flt)
+
+# bool
+print("true:", json.parse("true"))
+print("false:", json.parse("false"))
+
+# null
+print("null:", json.parse("null"))
+
+# array
+let arr = json.parse("[1, 2, 3]")
+print("array:", arr)
+
+# array aninhado
+let nested = json.parse("[[1, 2], [3, 4]]")
+print("nested array:", nested)
+
+# object
+let obj = json.parse("{\"name\": \"FigC\", \"version\": 1}")
+print("object:", obj)
+print("object.name:", obj.name)
+print("object.version:", obj.version)
+
+# object aninhado
+let deep = json.parse("{\"user\": {\"name\": \"Carlos\", \"age\": 30}}")
+print("deep:", deep)
+print("deep.user.name:", deep.user.name)
+
+# array de objetos
+let users = json.parse("[{\"id\": 1, \"name\": \"Alice\"}, {\"id\": 2, \"name\": \"Bob\"}]")
+print("users:", users)
+
+# escape sequences
+let esc = json.parse("\"hello\\nworld\"")
+print("escape:", esc)
+
+# === json.stringify ===
+print("--- stringify ---")
+
+# valores simples
+print("null:", json.stringify(null))
+print("true:", json.stringify(true))
+print("false:", json.stringify(false))
+print("int:", json.stringify(42))
+print("float:", json.stringify(3.14))
+print("string:", json.stringify("hello"))
+
+# string com caracteres especiais
+print("escape:", json.stringify("line1\nline2"))
+
+# array
+print("array:", json.stringify([1, 2, 3]))
+
+# object
+print("object:", json.stringify({name: "FigC", version: 1}))
+
+# nested
+let data = {
+    name: "FigC",
+    tags: ["lang", "interpreter"],
+    meta: {year: 2025, stable: true}
+}
+print("nested:", json.stringify(data))
+
+# === json.stringify com indent ===
+print("--- pretty ---")
+print(json.stringify(data, 2))
+
+# roundtrip: parse -> stringify -> parse
+let original = "{\"a\": 1, \"b\": [2, 3], \"c\": {\"d\": true}}"
+let parsed = json.parse(original)
+let back = json.stringify(parsed)
+let reparsed = json.parse(back)
+print("roundtrip a:", reparsed.a)
+print("roundtrip b:", reparsed.b)
+print("roundtrip c.d:", reparsed.c.d)

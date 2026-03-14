@@ -1,0 +1,53 @@
+use runtime
+
+# === Type introspection ===
+print("--- type ---")
+print("type(null):", runtime.type(null))
+print("type(true):", runtime.type(true))
+print("type(42):", runtime.type(42))
+print("type(3.14):", runtime.type(3.14))
+print("type('hello'):", runtime.type("hello"))
+print("type([1,2]):", runtime.type([1, 2]))
+print("type({a:1}):", runtime.type({a: 1}))
+
+# === Interpreter info ===
+print("--- info ---")
+print("version:", runtime.version())
+print("platform:", runtime.platform())
+print("arch:", runtime.arch())
+
+# === Process / environment ===
+print("--- process ---")
+let pid = runtime.pid()
+print("pid > 0:", pid > 0)
+
+let cwd = runtime.cwd()
+print("cwd is string:", runtime.type(cwd) == "string")
+print("cwd not empty:", cwd != "")
+
+let host = runtime.hostname()
+print("hostname is string:", runtime.type(host) == "string")
+
+# env
+print("--- env ---")
+let path = runtime.env("PATH")
+print("PATH exists:", path != null)
+
+let missing = runtime.env("FIG_NONEXISTENT_VAR_12345")
+print("missing env:", missing)
+
+# setEnv
+runtime.setEnv("FIG_TEST_VAR", "hello_fig")
+let test_var = runtime.env("FIG_TEST_VAR")
+print("setEnv/env:", test_var)
+
+# === Timing ===
+print("--- timing ---")
+let t1 = runtime.clock()
+runtime.sleep(50)
+let t2 = runtime.clock()
+let elapsed = t2 - t1
+print("clock is float:", runtime.type(t1) == "float")
+print("elapsed >= 50ms:", elapsed >= 50.0)
+
+print("--- done ---")

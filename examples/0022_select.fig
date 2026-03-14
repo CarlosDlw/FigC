@@ -1,0 +1,38 @@
+# 0022 — select (race between futures)
+
+async fn fast() {
+    return "fast wins"
+}
+
+async fn slow() {
+    return "slow wins"
+}
+
+# select picks the first future to resolve
+select {
+    let winner = await fast()
+    let other = await slow()
+}
+
+# One of them resolved, print whichever was bound
+print(winner)   # fast wins (or slow wins depending on scheduling)
+
+# select with computation
+async fn compute_a() {
+    return 100
+}
+
+async fn compute_b() {
+    return 200
+}
+
+select {
+    let a = await compute_a()
+    let b = await compute_b()
+}
+
+# At least one was bound
+let got_a = (a != null)
+let got_b = (b != null)
+print(got_a)   # true or false
+print(got_b)   # true or false

@@ -1,0 +1,64 @@
+# 0023 — async patterns
+
+# Pattern 1: chaining async calls
+async fn step1(x) {
+    return x + 10
+}
+
+async fn step2(x) {
+    return x * 2
+}
+
+async fn pipeline(x) {
+    let a = await step1(x)
+    let b = await step2(a)
+    return b
+}
+
+let result = await pipeline(5)
+print(result)   # 30  ((5+10)*2)
+
+# Pattern 2: fire-and-forget with spawn
+async fn log_msg(msg) {
+    print("log: " + msg)
+    return null
+}
+
+let task = spawn log_msg("hello from spawn")
+await task
+
+# Pattern 3: collecting results from multiple spawns
+async fn square(n) {
+    return n * n
+}
+
+let t1 = spawn square(1)
+let t2 = spawn square(2)
+let t3 = spawn square(3)
+let t4 = spawn square(4)
+let t5 = spawn square(5)
+
+let total = await t1 + await t2 + await t3 + await t4 + await t5
+print(total)   # 55  (1+4+9+16+25)
+
+# Pattern 4: nested async
+async fn inner(x) {
+    return x + 1
+}
+
+async fn outer(x) {
+    let a = await inner(x)
+    let b = await inner(a)
+    return b
+}
+
+let nested = await outer(10)
+print(nested)   # 12
+
+# Pattern 5: spawn block capturing variables
+let base = 100
+let f = spawn {
+    return base + 42
+}
+let val = await f
+print(val)   # 142

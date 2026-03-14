@@ -1,0 +1,152 @@
+## 1. Range básico com 1 argumento (stop)
+let arange = range(5)
+print(arange)  # [0, 1, 2, 3, 4]
+
+## 2. Range com 2 argumentos (start, stop)
+let brange = range(2, 7)
+print(brange)  # [2, 3, 4, 5, 6]
+
+## 3. Range com 3 argumentos (start, stop, step negativo)
+let crange = range(10, 0, -2)
+print(crange)  # [10, 8, 6, 4, 2]
+
+## 4. For-in com range(stop)
+for i in range(3) {
+    print(i)
+}
+# 0, 1, 2
+
+## 5. For-in com range(start, stop, step)
+for n in range(1, 10, 2) {
+    print(n)
+}
+# 1, 3, 5, 7, 9
+
+## 6. For-in com range decrescente
+for x in range(5, 0, -1) {
+    print(x)
+}
+# 5, 4, 3, 2, 1
+
+## 7. For-in com variável descartável
+for _ in range(3) {
+    print("Hello")
+}
+# Hello, Hello, Hello
+
+## 8. Range aninhado (for dentro de for)
+for i in range(3) {
+    for j in range(2) {
+        print(i, j)
+    }
+}
+# 0 0
+# 0 1
+# 1 0
+# 1 1
+# 2 0
+# 2 1
+
+## 9. Range vazio (start == stop)
+let empty1 = range(0)
+print(empty1)  # []
+
+## 10. Range vazio (start > stop com step positivo)
+let empty2 = range(5, 2)
+print(empty2)  # []
+
+## 11. Range vazio (start < stop com step negativo)
+let empty3 = range(2, 5, -1)
+print(empty3)  # []
+
+## 12. Range com step = 2
+let step2 = range(0, 10, 2)
+print(step2)  # [0, 2, 4, 6, 8]
+
+## 13. Range com step = 3
+let step3 = range(0, 15, 3)
+print(step3)  # [0, 3, 6, 9, 12]
+
+## 14. Range com valores negativos
+let neg = range(-5, 0)
+print(neg)  # [-5, -4, -3, -2, -1]
+
+## 15. Range totalmente negativo decrescente
+let neg2 = range(-1, -6, -1)
+print(neg2)  # [-1, -2, -3, -4, -5]
+
+## 16. Range com 1 elemento
+let single = range(1)
+print(single)  # [0]
+
+## 17. Range usado com acumulador
+let sum = 0
+for i in range(1, 101) {
+    sum = sum + i
+}
+print(sum)  # 5050
+
+## 18. Range com break
+let found = -1
+for i in range(100) {
+    if (i == 42) {
+        found = i
+        break
+    }
+}
+print(found)  # 42
+
+## 19. Range com continue (somente pares)
+let pares = [0, 0, 0, 0, 0]
+let pi = 0
+for i in range(10) {
+    if (i % 2 != 0) {
+        continue
+    }
+    pares[pi] = i
+    pi++
+}
+print(pares)  # [0, 2, 4, 6, 8]
+
+## 20. Range triplo aninhado
+let count = 0
+for i in range(3) {
+    for j in range(3) {
+        for k in range(3) {
+            count++
+        }
+    }
+}
+print(count)  # 27
+
+## 21. Range como argumento de variável e iteração
+let r = range(5)
+let doubled = [0, 0, 0, 0, 0]
+let di = 0
+for i in r {
+    doubled[di] = i * 2
+    di++
+}
+print(doubled)  # [0, 2, 4, 6, 8]
+
+## 22. Range com step grande (poucos elementos)
+let big_step = range(0, 100, 25)
+print(big_step)  # [0, 25, 50, 75]
+
+## 23. Range decrescente com step -3
+let desc3 = range(20, 0, -3)
+print(desc3)  # [20, 17, 14, 11, 8, 5, 2]
+
+## 24. Range com start == stop - 1 (1 elemento)
+let one = range(10, 11)
+print(one)  # [10]
+
+## 25. For clássico com range e indexação
+let r2 = range(5)
+let total = 0
+for (let i = 0; i < 5; i++) {
+    total = total + r2[i]
+}
+print(total)  # 10
+
+

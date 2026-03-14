@@ -1,0 +1,25 @@
+let name = "Fig"
+let version = 1
+
+# Básico
+print(f"Hello, {name}!")
+
+# Expressão complexa
+print(f"{name} v{version + 1}")
+
+# Múltiplas interpolações
+let a = 10
+let b = 20
+print(f"{a} + {b} = {a + b}")
+
+# Chamada de função
+print(f"type: {typeof(name)}")
+
+# Sem interpolação (string normal com f)
+print(f"just a string")
+
+# Interpolação com string
+print(f"{'nested'}")
+
+# typeof
+print(typeof(f"{name}"))

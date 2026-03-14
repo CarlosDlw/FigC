@@ -1,0 +1,142 @@
+use ffi
+
+# === Open Libraries ===
+print("--- open ---")
+let libc = ffi.open("libc.so.6")
+let libm = ffi.open("libm.so.6")
+print("libc loaded:", libc != null)
+print("libm loaded:", libm != null)
+
+# optional library (returns null if not found)
+let libcurl = ffi.open("libcurl.so")
+print("libcurl loaded:", libcurl != null)
+
+# === Basic Functions ===
+print("--- basic functions ---")
+let puts   = ffi.func(libc, "puts",   "int",    ["string"])
+let strlen = ffi.func(libc, "strlen", "int",    ["string"])
+let sqrt   = ffi.func(libm, "sqrt",   "double", ["double"])
+let c_abs  = ffi.func(libc, "abs",    "int",    ["int"])
+
+puts("Hello from C!")
+print("strlen:", strlen("FigC FFI"))
+print("sqrt:", sqrt(144.0))
+print("abs:", c_abs(-42))
+
+# === Variadic Functions ===
+print("--- variadic ---")
+let printf = ffi.func(libc, "printf", "int", ["string", "..."])
+printf("Name: %s, Age: %d\n", "Carlos", 30)
+printf("Pi = %.4f\n", 3.14159)
+
+# === Memory ===
+print("--- memory ---")
+let buf = ffi.alloc(256)
+
+# string read/write
+ffi.write_string(buf, "hello from FigC")
+print("read_string:", ffi.read_string(buf))
+
+# numeric read/write
+ffi.write_int(buf, 42)
+print("read_int:", ffi.read_int(buf))
+
+ffi.write_double(buf, 3.14)
+print("read_double:", ffi.read_double(buf))
+
+# pointer arithmetic
+let buf2 = ffi.offset(buf, 8)
+ffi.write_int(buf2, 99)
+print("offset read:", ffi.read_int(buf2))
+
+ffi.free(buf)
+
+# === C Arrays ===
+print("--- arrays ---")
+let arr = ffi.int_array([10, 20, 30, 40, 50])
+print("arr[2]:", ffi.read_int(ffi.offset(arr, 8)))
+
+let list = ffi.to_list(arr, "int", 5)
+print("to_list:", list)
+
+ffi.free(arr)
+
+# === Structs ===
+print("--- structs ---")
+let Point = ffi.defstruct({
+    x: "double",
+    y: "double"
+})
+
+let p = Point.new(3.0, 4.0)
+print("p.x:", p.x)
+print("p.y:", p.y)
+
+p.x = 10.0
+print("p.x after set:", p.x)
+
+print("Point.size:", Point.size)
+print("Point.alignment:", Point.alignment)
+
+# struct with mixed types
+let Person = ffi.defstruct({
+    name:  "string",
+    age:   "int",
+    score: "double"
+})
+
+let person = Person.new("Carlos", 30, 9.5)
+print("person.name:", person.name)
+print("person.age:", person.age)
+print("person.score:", person.score)
+
+# === Callbacks ===
+print("--- callbacks ---")
+let qsort = ffi.func(libc, "qsort", "void", ["ptr", "int", "int", "ptr"])
+
+let nums = ffi.int_array([5, 3, 8, 1, 9, 2])
+let cmp = ffi.callback("int", ["ptr", "ptr"], fn(a, b) {
+    return ffi.read_int(a) - ffi.read_int(b)
+})
+
+qsort(nums, 6, 4, cmp)
+let sorted = ffi.to_list(nums, "int", 6)
+print("sorted:", sorted)
+
+ffi.free(nums)
+ffi.free_callback(cmp)
+
+# === File I/O via C ===
+print("--- file io ---")
+let fopen  = ffi.func(libc, "fopen",  "ptr", ["string", "string"])
+let fread  = ffi.func(libc, "fread",  "int", ["ptr", "int", "int", "ptr"])
+let fclose = ffi.func(libc, "fclose", "int", ["ptr"])
+
+let file = fopen("/etc/hostname", "r")
+if (file != null) {
+    let rbuf = ffi.alloc(256)
+    let n = fread(rbuf, 1, 255, file)
+    ffi.write_byte(ffi.offset(rbuf, n), 0)
+    print(f"hostname: {ffi.read_string(rbuf)}")
+    ffi.free(rbuf)
+    fclose(file)
+}
+
+# === Errno ===
+print("--- errno ---")
+let strerror = ffi.func(libc, "strerror", "string", ["int"])
+
+let bad = fopen("/nonexistent_path", "r")
+if (bad == null) {
+    let err = ffi.errno()
+    print(f"errno: {err}")
+    print(f"strerror: {strerror(err)}")
+}
+
+# === Cleanup ===
+print("--- cleanup ---")
+ffi.close(libc)
+ffi.close(libm)
+print("libraries closed")
+
+print("--- done ---")

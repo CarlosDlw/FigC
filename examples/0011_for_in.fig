@@ -1,0 +1,188 @@
+## Test 1: for-in with list variable
+let frutas = ["maçã", "banana", "uva"]
+let result1 = ""
+for fruta in frutas {
+    result1 += fruta + " "
+}
+print("Test 1:", result1 == "maçã banana uva " ? "PASS" : "FAIL")
+
+## Test 2: for-in with inline list
+let result2 = ""
+for item in [1, 2, 3] {
+    result2 += (item * 10) + " "
+}
+print("Test 2:", result2 == "10 20 30 " ? "PASS" : "FAIL")
+
+## Test 3: for-in with strings
+let result3 = ""
+for word in ["hello", "world", "fig"] {
+    result3 += word + "|"
+}
+print("Test 3:", result3 == "hello|world|fig|" ? "PASS" : "FAIL")
+
+## Test 4: for-in with empty list
+let result4 = "untouched"
+for x in [] {
+    result4 = "touched"
+}
+print("Test 4:", result4 == "untouched" ? "PASS" : "FAIL")
+
+## Test 5: for-in accumulating sum
+let sum5 = 0
+for n in [10, 20, 30, 40] {
+    sum5 += n
+}
+print("Test 5:", sum5 == 100 ? "PASS" : "FAIL")
+
+## Test 6: for-in with break
+let result6 = ""
+for n in [1, 2, 3, 4, 5] {
+    if (n == 4) {
+        break
+    }
+    result6 += n
+}
+print("Test 6:", result6 == "123" ? "PASS" : "FAIL")
+
+## Test 7: for-in with continue
+let result7 = ""
+for n in [1, 2, 3, 4, 5] {
+    if (n % 2 == 0) {
+        continue
+    }
+    result7 += n
+}
+print("Test 7:", result7 == "135" ? "PASS" : "FAIL")
+
+## Test 8: for-in with objects in list
+let people = [
+    {name: "Ana", age: 25},
+    {name: "Bob", age: 30},
+    {name: "Cat", age: 22}
+]
+let result8 = ""
+for p in people {
+    result8 += p.name + ":" + p.age + " "
+}
+print("Test 8:", result8 == "Ana:25 Bob:30 Cat:22 " ? "PASS" : "FAIL")
+
+## Test 9: nested for-in
+let matrix = [[1, 2], [3, 4], [5, 6]]
+let result9 = 0
+for row in matrix {
+    for val in row {
+        result9 += val
+    }
+}
+print("Test 9:", result9 == 21 ? "PASS" : "FAIL")
+
+## Test 10: for-in with index tracking
+let colors = ["red", "green", "blue"]
+let result10 = ""
+let idx10 = 0
+for c in colors {
+    result10 += idx10 + ":" + c + " "
+    idx10++
+}
+print("Test 10:", result10 == "0:red 1:green 2:blue " ? "PASS" : "FAIL")
+
+## Test 11: for-in inside while
+let lists = [[1, 2], [3, 4]]
+let result11 = 0
+let li = 0
+while (li < 2) {
+    for v in lists[li] {
+        result11 += v
+    }
+    li++
+}
+print("Test 11:", result11 == 10 ? "PASS" : "FAIL")
+
+## Test 12: while inside for-in
+let result12 = ""
+for base in [2, 3] {
+    let pw = 1
+    let cnt = 0
+    while (cnt < 3) {
+        pw *= base
+        cnt++
+    }
+    result12 += pw + " "
+}
+print("Test 12:", result12 == "8 27 " ? "PASS" : "FAIL")
+
+## Test 13: for-in inside classic for
+let result13 = ""
+for (let i = 0; i < 2; i++) {
+    for letter in ["a", "b"] {
+        result13 += i + letter
+    }
+}
+print("Test 13:", result13 == "0a0b1a1b" ? "PASS" : "FAIL")
+
+## Test 14: classic for inside for-in
+let result14 = ""
+for word in ["hi", "ok"] {
+    for (let i = 0; i < 2; i++) {
+        result14 += word + i + " "
+    }
+}
+print("Test 14:", result14 == "hi0 hi1 ok0 ok1 " ? "PASS" : "FAIL")
+
+## Test 15: for-in modifying external state
+let total15 = {sum: 0, count: 0}
+for v in [5, 10, 15, 20] {
+    total15.sum += v
+    total15.count++
+}
+print("Test 15:", total15.sum == 50 && total15.count == 4 ? "PASS" : "FAIL")
+
+## Test 16: for-in with list modification
+let data16 = [1, 2, 3, 4, 5]
+let doubled16 = [0, 0, 0, 0, 0]
+let di = 0
+for v in data16 {
+    doubled16[di] = v * 2
+    di++
+}
+print("Test 16:", doubled16[0] == 2 && doubled16[2] == 6 && doubled16[4] == 10 ? "PASS" : "FAIL")
+
+## Test 17: for-in with break and continue combined
+let result17 = ""
+for n in [1, 2, 3, 4, 5, 6, 7, 8] {
+    if (n == 7) {
+        break
+    }
+    if (n % 2 == 0) {
+        continue
+    }
+    result17 += n
+}
+print("Test 17:", result17 == "135" ? "PASS" : "FAIL")
+
+## Test 18: for-in with single element
+let result18 = ""
+for x in [42] {
+    result18 += x
+}
+print("Test 18:", result18 == "42" ? "PASS" : "FAIL")
+
+## Test 19: for-in with booleans and null
+let result19 = ""
+for v in [true, false, null, 99] {
+    result19 += v + "|"
+}
+print("Test 19:", result19 == "true|false|null|99|" ? "PASS" : "FAIL")
+
+## Test 20: nested for-in with break in inner only
+let result20 = ""
+for a in [1, 2, 3] {
+    for b in [10, 20, 30] {
+        if (b == 20) {
+            break
+        }
+        result20 += (a * b) + " "
+    }
+}
+print("Test 20:", result20 == "10 20 30 " ? "PASS" : "FAIL")
+

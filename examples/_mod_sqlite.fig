@@ -1,0 +1,112 @@
+use sqlite
+use arrays
+
+# === Connection ===
+print("--- connection ---")
+let db = sqlite.inMemory()
+print("inMemory:", db != null)
+print("version:", sqlite.version())
+
+# === Create table ===
+print("--- exec ---")
+sqlite.exec(db, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER, score REAL)")
+print("table created")
+
+sqlite.exec(db, "INSERT INTO users VALUES (1, 'Alice', 25, 9.5); INSERT INTO users VALUES (2, 'Bob', 30, 8.0)")
+print("exec inserts done")
+
+# === run ===
+print("--- run ---")
+let r1 = sqlite.run(db, "INSERT INTO users VALUES (?, ?, ?, ?)", [3, "Carlos", 28, 9.0])
+print("run changes:", r1.changes)
+print("run lastId:", r1.lastId)
+
+let r2 = sqlite.run(db, "UPDATE users SET score = ? WHERE name = ?", [10.0, "Alice"])
+print("update changes:", r2.changes)
+
+# === query ===
+print("--- query ---")
+let rows = sqlite.query(db, "SELECT * FROM users ORDER BY id")
+print("total rows:", arrays.len(rows))
+for row in rows {
+    print(f"  id={row.id} name={row.name} age={row.age} score={row.score}")
+}
+
+let filtered = sqlite.query(db, "SELECT name, score FROM users WHERE age >= ?", [28])
+print("filtered:", arrays.len(filtered))
+
+# === queryOne ===
+print("--- queryOne ---")
+let one = sqlite.queryOne(db, "SELECT * FROM users WHERE id = ?", [2])
+print("queryOne:", one.name, one.age)
+
+let none = sqlite.queryOne(db, "SELECT * FROM users WHERE id = ?", [999])
+print("queryOne null:", none)
+
+# === Information ===
+print("--- info ---")
+print("error:", sqlite.error(db))
+print("changes:", sqlite.changes(db))
+print("lastId:", sqlite.lastId(db))
+print("totalChanges:", sqlite.totalChanges(db))
+print("isAutocommit:", sqlite.isAutocommit(db))
+
+# === Schema introspection ===
+print("--- schema ---")
+print("tableExists users:", sqlite.tableExists(db, "users"))
+print("tableExists fake:", sqlite.tableExists(db, "fake_table"))
+print("tables:", sqlite.tables(db))
+
+let cols = sqlite.columns(db, "users")
+print("columns:", arrays.len(cols))
+for col in cols {
+    print(f"  {col.name} type={col.type} pk={col.pk}")
+}
+
+print("count:", sqlite.count(db, "users"))
+
+# === exists ===
+print("--- exists ---")
+print("exists Alice:", sqlite.exists(db, "SELECT 1 FROM users WHERE name = ?", ["Alice"]))
+print("exists ZZ:", sqlite.exists(db, "SELECT 1 FROM users WHERE name = ?", ["ZZ"]))
+
+# === Transactions ===
+print("--- transactions ---")
+sqlite.begin(db)
+sqlite.run(db, "INSERT INTO users VALUES (?, ?, ?, ?)", [4, "Diana", 22, 7.5])
+print("count in tx:", sqlite.count(db, "users"))
+sqlite.rollback(db)
+print("count after rollback:", sqlite.count(db, "users"))
+
+sqlite.begin(db)
+sqlite.run(db, "INSERT INTO users VALUES (?, ?, ?, ?)", [5, "Eve", 35, 8.8])
+sqlite.commit(db)
+print("count after commit:", sqlite.count(db, "users"))
+
+# === Prepared statements ===
+print("--- prepared ---")
+let stmt = sqlite.prepare(db, "SELECT name, score FROM users WHERE age > ?")
+sqlite.bind(stmt, [25])
+let row1 = sqlite.step(stmt)
+print("step1:", row1.name)
+let row2 = sqlite.step(stmt)
+print("step2:", row2.name)
+
+sqlite.reset(stmt)
+sqlite.bind(stmt, [30])
+let row3 = sqlite.step(stmt)
+print("after reset:", row3.name)
+sqlite.finalize(stmt)
+
+# === Backup ===
+print("--- backup ---")
+let ok = sqlite.backup(db, "/tmp/figc_test_backup.db")
+print("backup:", ok)
+
+let db2 = sqlite.open("/tmp/figc_test_backup.db")
+print("backup count:", sqlite.count(db2, "users"))
+sqlite.close(db2)
+
+# === Cleanup ===
+sqlite.close(db)
+print("--- done ---")

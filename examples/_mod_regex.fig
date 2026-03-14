@@ -1,0 +1,76 @@
+use regex
+
+# === Busca ===
+print("--- test ---")
+print(regex.test("hello world", "world"))
+# true
+print(regex.test("hello world", "^world"))
+# false
+print(regex.test("abc123", "[0-9]+"))
+# true
+
+print("--- find ---")
+print(regex.find("abc 123 def", "[0-9]+"))
+# 123
+print(regex.find("hello", "[0-9]+"))
+# null
+
+print("--- findAll ---")
+print(regex.findAll("a1 b2 c3", "[a-z][0-9]"))
+# ["a1", "b2", "c3"]
+print(regex.findAll("no match here", "[0-9]+"))
+# []
+
+print("--- findIndex ---")
+print(regex.findIndex("hello world", "world"))
+# 6
+print(regex.findIndex("hello", "xyz"))
+# -1
+
+print("--- findGroups ---")
+print(regex.findGroups("2026-03-13", "([0-9]{4})-([0-9]{2})-([0-9]{2})"))
+# ["2026-03-13", "2026", "03", "13"]
+print(regex.findGroups("no match", "([0-9]+)"))
+# null
+
+# === Substituição ===
+print("--- replace ---")
+print(regex.replace("hello world", "world", "FigC"))
+# hello FigC
+print(regex.replace("abc 123 def 456", "[0-9]+", "NUM"))
+# abc NUM def 456
+
+print("--- replaceAll ---")
+print(regex.replaceAll("a1 b2 c3", "[0-9]", "X"))
+# aX bX cX
+print(regex.replaceAll("hello   world", " +", " "))
+# hello world
+
+# === Divisão ===
+print("--- split ---")
+print(regex.split("one::two:::three", ":+"))
+# ["one", "two", "three"]
+print(regex.split("a, b,  c,d", ",[ ]*"))
+# ["a", "b", "c", "d"]
+
+# === Validação ===
+print("--- isMatch ---")
+print(regex.isMatch("abc123", "^[a-z]+[0-9]+$"))
+# true
+print(regex.isMatch("abc123", "[a-z]+[0-9]+"))
+# true
+print(regex.isMatch("abc123!", "^[a-z]+[0-9]+$"))
+# false
+
+# === Utilitários ===
+print("--- count ---")
+print(regex.count("banana", "a"))
+# 3
+print(regex.count("abcabc", "abc"))
+# 2
+
+print("--- escape ---")
+print(regex.escape("file.txt (copy)"))
+# file\.txt \(copy\)
+print(regex.test("file.txt", regex.escape("file.txt")))
+# true

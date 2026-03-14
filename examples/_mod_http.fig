@@ -1,0 +1,77 @@
+use http
+
+# === URL Encode / Decode ===
+print("--- urlEncode / urlDecode ---")
+let encoded = http.urlEncode("hello world&foo=bar")
+print("encoded:", encoded)
+let decoded = http.urlDecode(encoded)
+print("decoded:", decoded)
+print("roundtrip ok:", decoded == "hello world&foo=bar")
+
+# === buildURL ===
+print("--- buildURL ---")
+let url = http.buildURL("http://example.com/search", {q: "fig lang", page: 1})
+print("built:", url)
+
+# === parseURL ===
+print("--- parseURL ---")
+let parsed = http.parseURL("http://example.com:8080/path/to?key=value&x=1")
+print("scheme:", parsed.scheme)
+print("host:", parsed.host)
+print("port:", parsed.port)
+print("path:", parsed.path)
+print("query:", parsed.query)
+
+# === parseQuery ===
+print("--- parseQuery ---")
+let q = http.parseQuery("name=fig&version=1&lang=c%2B%2B")
+print("name:", q.name)
+print("version:", q.version)
+print("lang:", q.lang)
+
+# === jsonEncode ===
+print("--- jsonEncode ---")
+let obj = {name: "fig", version: 1, active: true, tags: ["lang", "c"]}
+let json = http.jsonEncode(obj)
+print("json:", json)
+
+# null, bool, int, float
+print("null:", http.jsonEncode(null))
+print("bool:", http.jsonEncode(true))
+print("int:", http.jsonEncode(42))
+print("float:", http.jsonEncode(3.14))
+print("string:", http.jsonEncode("hello \"world\""))
+print("array:", http.jsonEncode([1, "two", null, false]))
+
+# === jsonDecode ===
+print("--- jsonDecode ---")
+let data = http.jsonDecode("{\"x\": 10, \"y\": 20, \"label\": \"point\"}")
+print("x:", data.x)
+print("y:", data.y)
+print("label:", data.label)
+
+let arr = http.jsonDecode("[1, 2, 3, \"four\", true, null]")
+print("arr:", arr)
+
+let nested = http.jsonDecode("{\"a\": {\"b\": [1, 2]}}")
+print("nested a.b:", nested.a.b)
+
+# roundtrip
+let original = {id: 42, items: [1, 2, 3], meta: {ok: true}}
+let roundtrip = http.jsonDecode(http.jsonEncode(original))
+print("roundtrip id:", roundtrip.id)
+print("roundtrip items:", roundtrip.items)
+print("roundtrip meta.ok:", roundtrip.meta.ok)
+
+# === Configuração ===
+print("--- config ---")
+http.setTimeout(5000)
+http.setBaseURL("http://example.com")
+http.setHeader("X-Custom", "test-value")
+http.setHeader("Accept", "application/json")
+print("config set ok")
+http.clearHeaders()
+http.setBaseURL("")
+print("config cleared ok")
+
+print("--- done ---")

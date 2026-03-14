@@ -1,0 +1,92 @@
+/*
+** fcheck.h — AST validation pass for FigC
+**
+** Walks the AST before execution to catch structural errors,
+** semantic errors, type mismatches, and common mistakes.
+** Returns the number of errors found. If > 0, do not execute.
+*/
+
+#ifndef fcheck_h
+#define fcheck_h
+
+#include "fparser.h"
+#include "fctype.h"
+
+/* --- Symbol kinds --- */
+typedef enum {
+    SYM_VAR,
+    SYM_FN,
+    SYM_STRUCT,
+    SYM_ENUM,
+    SYM_MODULE,
+    SYM_BUILTIN,
+    SYM_PARAM
+} SymKind;
+
+/* --- Symbol entry --- */
+typedef struct SymEntry {
+    char *name;
+    SymKind kind;
+    FigType type;
+    int line;           /* line where declared */
+    int used;           /* was this symbol referenced? */
+    int assigned;       /* was this symbol assigned after declaration? */
+    int initialized;    /* does this symbol have an initial value? */
+    int fn_min_argc;    /* for SYM_FN: minimum arg count */
+    int fn_max_argc;    /* for SYM_FN: maximum arg count (-1 = variadic) */
+    int field_count;    /* for SYM_STRUCT: number of fields */
+    int fields_with_defaults; /* for SYM_STRUCT: fields that have defaults */
+    char **field_names;       /* for SYM_STRUCT: field name array */
+    int method_count;         /* for SYM_STRUCT: number of methods */
+    char **method_names;      /* for SYM_STRUCT: method name array */
+    int variant_count;        /* for SYM_ENUM: number of variants */
+    char **variant_names;     /* for SYM_ENUM: variant name array */
+    struct SymEntry *next;
+} SymEntry;
+
+/* --- Scope --- */
+typedef struct Scope {
+    SymEntry *entries;
+    struct Scope *parent;
+} Scope;
+
+/* --- Symbol table --- */
+typedef struct {
+    Scope *current;
+} SymTable;
+
+/* --- Function signature --- */
+typedef struct {
+    const char *name;
+    int min_argc;
+    int max_argc;       /* -1 = variadic */
+    FigType return_type;
+} FnSignature;
+
+/* --- Module function signature --- */
+typedef struct {
+    const char *module;
+    const char *name;
+    int min_argc;
+    int max_argc;       /* -1 = variadic */
+    FigType return_type;
+} ModFnSignature;
+
+/* --- Check result --- */
+typedef struct {
+    int errors;
+    int warnings;
+} CheckResult;
+
+/* Validate the AST. Returns number of errors found. */
+int fig_check(FigNode *program, const char *source, const char *filename);
+
+/* Validate and return both errors and warnings count. */
+CheckResult fig_check_ex(FigNode *program, const char *source,
+                         const char *filename);
+
+/* Validate a module file (suppresses top-level unused warnings). */
+CheckResult fig_check_module(FigNode *program, const char *source,
+                              const char *filename);
+
+#endif

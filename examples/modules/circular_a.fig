@@ -1,0 +1,5 @@
+use "./circular_b"
+
+fn ping() {
+    return "ping"
+}

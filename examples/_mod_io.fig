@@ -1,0 +1,130 @@
+use io
+use arrays
+
+# === Escrita e Leitura ===
+print("--- writeFile / readFile ---")
+io.writeFile("/tmp/fig_io_test.txt", "Hello, FigC!\nSecond line.\n")
+let content = io.readFile("/tmp/fig_io_test.txt")
+print("content:", content)
+
+# === readLines ===
+print("--- readLines ---")
+let lines = io.readLines("/tmp/fig_io_test.txt")
+print("lines:", lines)
+print("line count:", arrays.len(lines))
+
+# === appendFile ===
+print("--- appendFile ---")
+io.appendFile("/tmp/fig_io_test.txt", "Third line.\n")
+let updated = io.readFile("/tmp/fig_io_test.txt")
+print("after append:", updated)
+
+# === writeLines ===
+print("--- writeLines ---")
+io.writeLines("/tmp/fig_io_lines.txt", ["Alice", "Bob", "Carlos"])
+let names = io.readLines("/tmp/fig_io_lines.txt")
+print("names:", names)
+
+# === writeBytes / readBytes ===
+print("--- writeBytes / readBytes ---")
+io.writeBytes("/tmp/fig_io_bytes.bin", [72, 101, 108, 108, 111])
+let bytes = io.readBytes("/tmp/fig_io_bytes.bin")
+print("bytes:", bytes)
+
+# === exists / isFile / isDir ===
+print("--- exists / isFile / isDir ---")
+print("exists:", io.exists("/tmp/fig_io_test.txt"))
+print("isFile:", io.isFile("/tmp/fig_io_test.txt"))
+print("isDir /tmp:", io.isDir("/tmp"))
+print("isDir file:", io.isDir("/tmp/fig_io_test.txt"))
+print("not exists:", io.exists("/tmp/fig_io_nao_existe_xyz.txt"))
+
+# === fileSize ===
+print("--- fileSize ---")
+let size = io.fileSize("/tmp/fig_io_test.txt")
+print("size > 0:", size > 0)
+
+# === stat ===
+print("--- stat ---")
+let info = io.stat("/tmp/fig_io_test.txt")
+print("stat.isFile:", info.isFile)
+print("stat.isDir:", info.isDir)
+print("stat.size:", info.size)
+print("stat.modified > 0:", info.modified > 0)
+
+# === copy ===
+print("--- copy ---")
+io.copy("/tmp/fig_io_test.txt", "/tmp/fig_io_copy.txt")
+let copy_content = io.readFile("/tmp/fig_io_copy.txt")
+print("copy ok:", copy_content == updated)
+
+# === rename ===
+print("--- rename ---")
+io.rename("/tmp/fig_io_copy.txt", "/tmp/fig_io_renamed.txt")
+print("renamed exists:", io.exists("/tmp/fig_io_renamed.txt"))
+print("original gone:", !io.exists("/tmp/fig_io_copy.txt"))
+
+# === remove ===
+print("--- remove ---")
+io.remove("/tmp/fig_io_renamed.txt")
+print("removed:", !io.exists("/tmp/fig_io_renamed.txt"))
+
+# === mkdir / rmdir ===
+print("--- mkdir / rmdir ---")
+io.mkdir("/tmp/fig_io_testdir")
+print("dir created:", io.isDir("/tmp/fig_io_testdir"))
+io.rmdir("/tmp/fig_io_testdir")
+print("dir removed:", !io.exists("/tmp/fig_io_testdir"))
+
+# === listDir ===
+print("--- listDir ---")
+io.mkdir("/tmp/fig_io_listtest")
+io.writeFile("/tmp/fig_io_listtest/a.txt", "a")
+io.writeFile("/tmp/fig_io_listtest/b.txt", "b")
+let entries = io.listDir("/tmp/fig_io_listtest")
+print("entries:", entries)
+# cleanup
+io.remove("/tmp/fig_io_listtest/a.txt")
+io.remove("/tmp/fig_io_listtest/b.txt")
+io.rmdir("/tmp/fig_io_listtest")
+
+# === glob ===
+print("--- glob ---")
+let figs = io.glob("examples/*.fig")
+print("fig files found:", arrays.len(figs) > 0)
+
+# === baseName / dirName / extension ===
+print("--- path functions ---")
+print("baseName:", io.baseName("/home/user/file.txt"))
+print("dirName:", io.dirName("/home/user/file.txt"))
+print("extension:", io.extension("main.fig"))
+print("extension none:", io.extension("Makefile"))
+
+# === join ===
+print("--- join ---")
+print("join:", io.join("src", "modules", "io.c"))
+print("join abs:", io.join("/home", "user", "file"))
+
+# === absPath ===
+print("--- absPath ---")
+let abs = io.absPath("examples")
+print("absPath starts with /:", abs)
+
+# === tempDir ===
+print("--- tempDir ---")
+let tmp = io.tempDir()
+print("tempDir:", tmp)
+
+# === tempFile ===
+print("--- tempFile ---")
+let tmpf = io.tempFile("figtest_")
+print("tempFile exists:", io.exists(tmpf))
+io.remove(tmpf)
+print("tempFile cleaned:", !io.exists(tmpf))
+
+# cleanup
+io.remove("/tmp/fig_io_test.txt")
+io.remove("/tmp/fig_io_lines.txt")
+io.remove("/tmp/fig_io_bytes.bin")
+
+print("--- done ---")

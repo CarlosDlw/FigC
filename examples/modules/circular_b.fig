@@ -1,0 +1,5 @@
+use "./circular_a"
+
+fn pong() {
+    return "pong"
+}

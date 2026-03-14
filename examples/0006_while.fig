@@ -1,0 +1,19 @@
+let i = 0
+while (i < 5) {
+    print(i)
+    i++
+}
+# Saída: 0, 1, 2, 3, 4
+
+i = 0
+do {
+    print(i)
+    i++
+} while (i < 3)
+# Saída: 0, 1, 2
+
+let x = 100
+do {
+    print("Executou!")  # imprime uma vez
+} while (x < 0)
+

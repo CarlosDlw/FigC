@@ -1,0 +1,4 @@
+.github/
+*.o
+script.fig
+src/fig

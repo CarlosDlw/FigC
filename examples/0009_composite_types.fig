@@ -1,0 +1,303 @@
+## 0009 — Testes extensivos de tipos compostos (listas + objetos)
+
+## ===== 1. Lista básica — acesso e modificação =====
+# Esperado: 10 20 30
+let nums = [10, 20, 30]
+print(nums[0])
+print(nums[1])
+print(nums[2])
+
+## ===== 2. Modificação de elemento de lista =====
+# Esperado: [10, 99, 30]
+nums[1] = 99
+print(nums)
+
+## ===== 3. Objeto básico — acesso via dot e bracket =====
+# Esperado: Alice 25 true
+let user = {name: "Alice", age: 25, active: true}
+print(user.name)
+print(user["age"])
+print(user.active)
+
+## ===== 4. Modificação de propriedade do objeto =====
+# Esperado: 26 Bob
+user.age = 26
+user.name = "Bob"
+print(user.age)
+print(user.name)
+
+## ===== 5. Adicionar propriedade nova ao objeto =====
+# Esperado: dev@fig.io
+user.email = "dev@fig.io"
+print(user.email)
+
+## ===== 6. Propriedade inexistente retorna null =====
+# Esperado: null
+print(user.phone)
+
+## ===== 7. Lista de objetos =====
+# Esperado: Ana Bia Caio
+let people = [
+    {name: "Ana", age: 20},
+    {name: "Bia", age: 30},
+    {name: "Caio", age: 40}
+]
+print(people[0].name)
+print(people[1].name)
+print(people[2].name)
+
+## ===== 8. Modificar propriedade dentro de lista de objetos =====
+# Esperado: 21
+people[0].age = 21
+print(people[0].age)
+
+## ===== 9. Objeto com lista como valor =====
+# Esperado: banana [morango, banana, uva]
+let inventory = {
+    fruits: ["morango", "banana", "uva"],
+    count: 3
+}
+print(inventory.fruits[1])
+print(inventory.fruits)
+
+## ===== 10. Modificar lista dentro de objeto =====
+# Esperado: [morango, manga, uva]
+inventory.fruits[1] = "manga"
+print(inventory.fruits)
+
+## ===== 11. Objeto aninhado — acesso profundo =====
+# Esperado: 5432 localhost
+let config = {
+    db: {host: "localhost", port: 5432},
+    cache: {enabled: true, ttl: 60}
+}
+print(config.db.port)
+print(config.db.host)
+
+## ===== 12. Modificar objeto aninhado =====
+# Esperado: 3306
+config.db.port = 3306
+print(config.db.port)
+
+## ===== 13. Matriz 2D — acesso e modificação =====
+# Esperado: 5 99
+let matrix = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+print(matrix[1][1])
+matrix[1][1] = 99
+print(matrix[1][1])
+
+## ===== 14. Lista heterogênea =====
+# Esperado: 42 hello true null 3.14
+let mixed = [42, "hello", true, null, 3.14]
+print(mixed[0])
+print(mixed[1])
+print(mixed[2])
+print(mixed[3])
+print(mixed[4])
+
+## ===== 15. Objeto com valores de tipos variados =====
+# Esperado: ok 200 true null
+let response = {status: "ok", code: 200, success: true, error: null}
+print(response.status)
+print(response.code)
+print(response.success)
+print(response.error)
+
+## ===== 16. Incremento em propriedade de objeto =====
+# Esperado: 1 2 3
+let counter = {val: 0}
+counter.val++
+print(counter.val)
+counter.val++
+print(counter.val)
+counter.val++
+print(counter.val)
+
+## ===== 17. Decremento em propriedade de objeto =====
+# Esperado: 9 8 7
+let dec = {n: 10}
+dec.n--
+print(dec.n)
+dec.n--
+print(dec.n)
+dec.n--
+print(dec.n)
+
+## ===== 18. Incremento em elemento de lista =====
+# Esperado: [1, 20, 3]
+let vals = [0, 20, 3]
+vals[0]++
+print(vals)
+
+## ===== 19. Objeto dentro de objeto dentro de lista =====
+# Esperado: BRL São Paulo
+let branches = [
+    {region: "BR", info: {currency: "BRL", city: "São Paulo"}},
+    {region: "US", info: {currency: "USD", city: "New York"}}
+]
+print(branches[0].info.currency)
+print(branches[0].info.city)
+
+## ===== 20. Modificar nested object dentro de lista =====
+# Esperado: EUR
+branches[0].info.currency = "EUR"
+print(branches[0].info.currency)
+
+## ===== 21. Lista como propriedade + iteração com while =====
+# Esperado: a b c
+let bag = {items: ["a", "b", "c"]}
+let idx = 0
+while (idx < 3) {
+    print(bag.items[idx])
+    idx++
+}
+
+## ===== 22. Construir lista via loop =====
+# Esperado: [10, 11, 12, 13, 14]
+let built = [0, 0, 0, 0, 0]
+let bi = 0
+while (bi < 5) {
+    built[bi] = bi + 10
+    bi++
+}
+print(built)
+
+## ===== 23. Trocar valores entre posições de lista =====
+# Esperado: [30, 20, 10]
+let swap = [10, 20, 30]
+let tmp = swap[0]
+swap[0] = swap[2]
+swap[2] = tmp
+print(swap)
+
+## ===== 24. Objeto com string key via bracket =====
+# Esperado: 42
+let dict = {"answer": 42, "question": "6x7"}
+print(dict["answer"])
+
+## ===== 25. Acessar com variável como chave =====
+# Esperado: 6x7
+let key = "question"
+print(dict[key])
+
+## ===== 26. Acesso bracket em objeto aninhado =====
+# Esperado: 5432
+let srv = {db: {host: "localhost", port: 5432}}
+let prop = "port"
+print(srv["db"][prop])
+
+## ===== 27. Comparação de elementos de lista =====
+# Esperado: true false true
+let cmp = [10, 20, 30]
+print(cmp[0] < cmp[1])
+print(cmp[2] < cmp[1])
+print(cmp[0] + cmp[1] == 30)
+
+## ===== 28. Operações aritméticas com propriedades =====
+# Esperado: 15 50 5
+let math = {a: 10, b: 5}
+print(math.a + math.b)
+print(math.a * math.b)
+print(math.a - math.b)
+
+## ===== 29. Objeto vazio + adicionar propriedades =====
+# Esperado: hello 42
+let empty = {}
+empty.msg = "hello"
+empty.num = 42
+print(empty.msg)
+print(empty.num)
+
+## ===== 30. Lista vazia — truthy/falsy =====
+# Esperado: vazia cheia
+let emptyList = []
+let fullList = [1]
+if (!emptyList) {
+    print("vazia")
+}
+if (fullList) {
+    print("cheia")
+}
+
+## ===== 31. Objeto vazio — truthy/falsy =====
+# Esperado: vazio cheio
+let emptyObj = {}
+let fullObj = {x: 1}
+if (!emptyObj) {
+    print("vazio")
+}
+if (fullObj) {
+    print("cheio")
+}
+
+## ===== 32. Acumular em propriedade de objeto dentro de loop =====
+# Esperado: 45
+let acc = {total: 0}
+let ai = 0
+while (ai < 10) {
+    acc.total += ai
+    ai++
+}
+print(acc.total)
+
+## ===== 33. Objeto como "struct" — múltiplos campos =====
+# Esperado: Ponto: 3 4
+let point = {x: 0, y: 0}
+point.x = 3
+point.y = 4
+print("Ponto: " + point.x + " " + point.y)
+
+## ===== 34. Lista de listas — acesso e modificação =====
+# Esperado: [[0, 1], [2, 3], [4, 5]]
+let grid = [[0, 1], [2, 3], [4, 5]]
+print(grid)
+
+## ===== 35. Modificar sublista =====
+# Esperado: [99, 1]
+grid[0][0] = 99
+print(grid[0])
+
+## ===== 36. Objeto com propriedade booleana — toggle =====
+# Esperado: false true
+let toggle = {on: true}
+toggle.on = !toggle.on
+print(toggle.on)
+toggle.on = !toggle.on
+print(toggle.on)
+
+## ===== 37. Copiar valor de objeto para variável =====
+# Esperado: 100 100
+let src = {val: 100}
+let copied = src.val
+print(src.val)
+print(copied)
+
+## ===== 38. String concatenation com dado de objeto =====
+# Esperado: Nome: Fig Versão: 1
+let app = {name: "Fig", version: 1}
+print("Nome: " + app.name)
+print("Versão: " + app.version)
+
+## ===== 39. Ternário com acesso a propriedade =====
+# Esperado: admin guest
+let u1 = {role: "admin"}
+let u2 = {role: "guest"}
+print(u1.role == "admin" ? "admin" : "user")
+print(u2.role == "admin" ? "admin" : "guest")
+
+## ===== 40. Atribuição condicional em propriedade =====
+# Esperado: premium basic
+let plan = {type: "free"}
+let credits = 100
+if (credits > 50) {
+    plan.type = "premium"
+}
+print(plan.type)
+let plan2 = {type: "free"}
+let credits2 = 10
+if (credits2 > 50) {
+    plan2.type = "premium"
+} else {
+    plan2.type = "basic"
+}
+print(plan2.type)

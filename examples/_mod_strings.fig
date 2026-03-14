@@ -1,0 +1,66 @@
+use strings
+
+# === Case ===
+print("--- case ---")
+print("upper:", strings.upper("hello"))
+print("lower:", strings.lower("HELLO"))
+print("capitalize:", strings.capitalize("hello world"))
+
+# === Trim ===
+print("--- trim ---")
+print("trim:", "[" + strings.trim("  hello  ") + "]")
+print("trimStart:", "[" + strings.trimStart("  hello  ") + "]")
+print("trimEnd:", "[" + strings.trimEnd("  hello  ") + "]")
+
+# === Search ===
+print("--- search ---")
+print("contains('hello world', 'world'):", strings.contains("hello world", "world"))
+print("contains('hello', 'xyz'):", strings.contains("hello", "xyz"))
+print("startsWith('hello', 'hel'):", strings.startsWith("hello", "hel"))
+print("startsWith('hello', 'xyz'):", strings.startsWith("hello", "xyz"))
+print("endsWith('hello', 'llo'):", strings.endsWith("hello", "llo"))
+print("endsWith('hello', 'xyz'):", strings.endsWith("hello", "xyz"))
+print("indexOf('hello world', 'world'):", strings.indexOf("hello world", "world"))
+print("indexOf('hello', 'xyz'):", strings.indexOf("hello", "xyz"))
+print("lastIndexOf('abcabc', 'abc'):", strings.lastIndexOf("abcabc", "abc"))
+print("count('banana', 'an'):", strings.count("banana", "an"))
+
+# === Extraction ===
+print("--- extraction ---")
+print("charAt('hello', 0):", strings.charAt("hello", 0))
+print("charAt('hello', -1):", strings.charAt("hello", -1))
+print("slice('hello world', 6):", strings.slice("hello world", 6))
+print("slice('hello world', 0, 5):", strings.slice("hello world", 0, 5))
+print("slice('hello', -3):", strings.slice("hello", -3))
+print("len('hello'):", strings.len("hello"))
+print("len(''):", strings.len(""))
+
+# === Transform ===
+print("--- transform ---")
+print("replace('hello world', 'world', 'fig'):", strings.replace("hello world", "world", "fig"))
+print("replaceAll('abcabc', 'abc', 'x'):", strings.replaceAll("abcabc", "abc", "x"))
+print("repeat('ha', 3):", strings.repeat("ha", 3))
+print("reverse('hello'):", strings.reverse("hello"))
+print("padStart('42', 5, '0'):", strings.padStart("42", 5, "0"))
+print("padEnd('hi', 5, '.'):", strings.padEnd("hi", 5, "."))
+print("padStart('hello', 3):", strings.padStart("hello", 3))
+
+# === Split / Join ===
+print("--- split/join ---")
+let parts = strings.split("a,b,c", ",")
+print("split('a,b,c', ','):", parts)
+
+let joined = strings.join(["hello", "world"], " ")
+print("join:", joined)
+
+let empty_join = strings.join([], "-")
+print("join empty:", empty_join)
+
+let ch = strings.chars("fig")
+print("chars('fig'):", ch)
+
+# split with empty sep
+let letters = strings.split("abc", "")
+print("split('abc', ''):", letters)
+
+print("--- done ---")

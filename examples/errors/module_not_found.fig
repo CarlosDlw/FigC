@@ -1,0 +1,4 @@
+# Error: module file not found
+use "./modules/nonexistent"
+
+print("should not reach here")

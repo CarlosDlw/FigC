@@ -1,0 +1,9 @@
+# Error test: enum variant with non-literal value
+# Expected: error about enum variant value must be a literal
+
+let x = 42
+enum Color {
+    Red = x,
+    Green,
+    Blue
+}

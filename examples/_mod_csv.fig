@@ -1,0 +1,76 @@
+use csv
+use arrays
+
+# === csv.parse ===
+print("--- parse ---")
+let data = "name,age,city\nAlice,25,SP\nBob,30,RJ\nCarlos,28,BH"
+let rows = csv.parse(data)
+print("rows:", arrays.len(rows))
+print("row0:", rows[0])
+print("row1:", rows[1])
+print("row2:", rows[2])
+print("row3:", rows[3])
+
+# parse com campo com aspas
+let q = "name,desc\nAlice,\"hello, world\"\nBob,\"he said \"\"hi\"\"\""
+let qrows = csv.parse(q)
+print("quoted:", qrows[1])
+print("escaped:", qrows[2])
+
+# === csv.parseWithHeader ===
+print("--- parseWithHeader ---")
+let objs = csv.parseWithHeader(data)
+print("len:", arrays.len(objs))
+print("obj0:", objs[0])
+print("obj0.name:", objs[0].name)
+print("obj0.age:", objs[0].age)
+print("obj1.city:", objs[1].city)
+
+# === csv.stringify ===
+print("--- stringify ---")
+let list = [["name", "age"], ["Alice", "25"], ["Bob", "30"]]
+let out = csv.stringify(list)
+print("stringify:")
+print(out)
+
+# === csv.stringifyWithHeader ===
+print("--- stringifyWithHeader ---")
+let objlist = [{ name: "Alice", age: 25 }, { name: "Bob", age: 30 }]
+let out2 = csv.stringifyWithHeader(objlist)
+print("stringifyWithHeader:")
+print(out2)
+
+# === csv.headers ===
+print("--- headers ---")
+let h = csv.headers(data)
+print("headers:", h)
+
+# === csv.count ===
+print("--- count ---")
+let c = csv.count(data)
+print("count:", c)
+
+# === opts: delimiter ===
+print("--- delimiter ---")
+let semi = "name;age;city\nAlice;25;SP\nBob;30;RJ"
+let srows = csv.parse(semi, { delimiter: ";" })
+print("semi row0:", srows[0])
+print("semi row1:", srows[1])
+
+let sout = csv.stringify([["a", "b"], ["1", "2"]], { delimiter: ";" })
+print("semi stringify:")
+print(sout)
+
+# === csv.readFile / csv.writeFile ===
+print("--- writeFile / readFile ---")
+let wdata = [["id", "product", "price"], ["1", "Apple", "3.50"], ["2", "Banana", "2.00"]]
+let ok = csv.writeFile("/tmp/test_figc.csv", wdata)
+print("writeFile:", ok)
+
+let rdata = csv.readFile("/tmp/test_figc.csv")
+print("readFile rows:", arrays.len(rdata))
+print("readFile row0:", rdata[0])
+print("readFile row1:", rdata[1])
+print("readFile row2:", rdata[2])
+
+print("--- done ---")

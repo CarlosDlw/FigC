@@ -1,0 +1,66 @@
+let nome = "Carlos"
+let idade = 30
+let ativo = true
+let resultado
+let inteiro = 10
+let decimal = 3.14
+let negativo = -5
+
+let grande = 1e9
+let pequeno = 1.2e-3
+let comE = 2E2
+let comMain = 1e+3
+let negativoExp = -1e3
+
+resultado = nome + " tem " + idade + " anos."
+
+print(nome) # Carlos
+print(idade) # 30
+print(ativo) # true
+print(resultado) # null
+print(inteiro) # 10
+print(decimal) # 3.14
+print(negativo) # -5
+print(grande) # 1000000000
+print(pequeno) # 0.0012
+print(comE) # 200
+print(comMain) # 1000
+print(negativoExp) # -1000
+
+print(10 + 3)    # 13
+print(10 / 3)    # 3.3333333333333335
+print(10 % 3)    # 1
+
+let nome2 = "Fig"
+let saudacao = 'Olá, mundo!'
+
+print(nome2)    # Fig
+print(saudacao) # Olá, mundo!
+
+let msg = "Olá, " + "mundo!"
+print(msg)  # Olá, mundo!
+
+print("Idade: " + 30)     # Idade: 30
+print("Ativo: " + true)   # Ativo: true
+
+
+## Scape sequences
+
+print("Linha 1\nLinha 2")
+print("Coluna 1\tColuna 2")
+print("Aspas duplas: \"")
+print('Aspas simples: \'')
+print("Barra invertida: \\")
+print("Hex: \x48\x65\x6C\x6C\x6F")  # Hex: Hello
+print("Octal: \110\145\154\154\157")  # Octal: Hello
+print("Unicode: \u0048\u0065\u006C\u006C\u006F")  # Unicode: Hello
+
+let ligado = true
+let desligado = false
+
+print(ligado)    # true
+print(desligado) # false
+
+let vazio = null
+print(vazio)  # null
+

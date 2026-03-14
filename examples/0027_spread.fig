@@ -1,0 +1,79 @@
+# =============================================
+# Spread Operator (...)
+# =============================================
+
+use arrays
+
+# --- Spread in list literals ---
+let a = [1, 2, 3]
+let b = [0, ...a, 4, 5]
+print(b)                        # [0, 1, 2, 3, 4, 5]
+print(arrays.len(b))            # 6
+
+# Multiple spreads
+let c = [10, 20]
+let d = [...a, ...c]
+print(d)           # [1, 2, 3, 10, 20]
+
+# Empty spread
+let empty = []
+let e = [1, ...empty, 2]
+print(e)           # [1, 2]
+
+# --- Spread in object literals ---
+let base = { name: "Fig", version: 1 }
+let extended = { ...base, lang: "C", version: 2 }
+print(extended)
+
+# Multiple object spreads
+let extra = { debug: true }
+let merged = { ...base, ...extra, mode: "release" }
+print(merged)
+
+# --- Spread in function calls ---
+fn add(x, y, z) {
+    return x + y + z
+}
+let args = [10, 20, 30]
+let result = add(...args)
+print(result)      # 60
+
+# Spread mixed with regular args
+fn mix(a, b, c, d) {
+    return a + b + c + d
+}
+let pair = [2, 3]
+print(mix(1, ...pair, 4))   # 10
+
+# --- Rest parameters ---
+fn sum(...nums) {
+    let total = 0
+    for n in nums {
+        total = total + n
+    }
+    return total
+}
+print(sum(1, 2, 3, 4, 5))    # 15
+print(sum())                  # 0
+
+# Rest with regular params
+fn first_and_rest(first, ...rest) {
+    print(f"first: {first}")
+    print(f"rest: {rest}")
+}
+first_and_rest(1, 2, 3, 4)
+
+# --- Spread + Rest combined ---
+fn variadic(a, ...others) {
+    return a + sum(...others)
+}
+print(variadic(100, 1, 2, 3))  # 106
+
+# --- Spread in print ---
+let vals = [1, 2, 3]
+print(...vals)                  # 1  2  3
+
+# --- Copy list via spread ---
+let original = [1, 2, 3]
+let copy = [...original]
+print(copy)

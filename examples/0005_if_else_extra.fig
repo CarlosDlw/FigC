@@ -1,0 +1,256 @@
+## 0005 — Testes extensivos de if/elif/else e ternário
+
+## ===== 1. if simples com true/false =====
+if (true) {
+    print("if-true")
+}
+# if-true
+
+if (false) {
+    print("ERRO: nao deveria")
+}
+
+## ===== 2. if/else =====
+if (false) {
+    print("ERRO")
+} else {
+    print("else-ok")
+}
+# else-ok
+
+## ===== 3. if/elif/else com múltiplos elif =====
+let nota = 75
+if (nota >= 90) {
+    print("A")
+} elif (nota >= 80) {
+    print("B")
+} elif (nota >= 70) {
+    print("C")
+} elif (nota >= 60) {
+    print("D")
+} else {
+    print("F")
+}
+# C
+
+## ===== 4. elif cai no último =====
+let val = 1
+if (val == 10) {
+    print("dez")
+} elif (val == 20) {
+    print("vinte")
+} elif (val == 30) {
+    print("trinta")
+} else {
+    print("outro")
+}
+# outro
+
+## ===== 5. elif cai no primeiro =====
+if (val == 1) {
+    print("um")
+} elif (val == 2) {
+    print("dois")
+} else {
+    print("nenhum")
+}
+# um
+
+## ===== 6. Escopo de bloco — variável interna não vaza =====
+let x = 100
+if (true) {
+    let x = 200
+    print(x)
+}
+print(x)
+# 200
+# 100
+
+## ===== 7. Escopo — variável externa acessível dentro =====
+let y = 42
+if (true) {
+    print(y)
+}
+# 42
+
+## ===== 8. Modificação de variável externa dentro do bloco =====
+let z = 10
+if (true) {
+    z = 20
+}
+print(z)
+# 20
+
+## ===== 9. if aninhado profundo =====
+let n = 15
+if (n > 0) {
+    if (n > 5) {
+        if (n > 10) {
+            if (n > 20) {
+                print("maior que 20")
+            } else {
+                print("entre 11 e 20")
+            }
+        } else {
+            print("entre 6 e 10")
+        }
+    } else {
+        print("entre 1 e 5")
+    }
+}
+# entre 11 e 20
+
+## ===== 10. Condições com expressões complexas =====
+let a = 5
+let b = 10
+if (a > 0 && b > 0) {
+    print("ambos positivos")
+}
+# ambos positivos
+
+if (a > 100 || b > 5) {
+    print("pelo menos um")
+}
+# pelo menos um
+
+if (!(a == 0)) {
+    print("a nao eh zero")
+}
+# a nao eh zero
+
+## ===== 11. Truthy/falsy como condição =====
+if (1) {
+    print("1 truthy")
+}
+# 1 truthy
+
+if (0) {
+    print("ERRO")
+} else {
+    print("0 falsy")
+}
+# 0 falsy
+
+if ("hello") {
+    print("string truthy")
+}
+# string truthy
+
+if ("") {
+    print("ERRO")
+} else {
+    print("empty string falsy")
+}
+# empty string falsy
+
+if (null) {
+    print("ERRO")
+} else {
+    print("null falsy")
+}
+# null falsy
+
+if ([1, 2]) {
+    print("list truthy")
+}
+# list truthy
+
+if ([]) {
+    print("ERRO")
+} else {
+    print("empty list falsy")
+}
+# empty list falsy
+
+if ({a: 1}) {
+    print("object truthy")
+}
+# object truthy
+
+if ({}) {
+    print("ERRO")
+} else {
+    print("empty object falsy")
+}
+# empty object falsy
+
+## ===== 12. Ternário simples =====
+print(true ? "sim" : "nao")
+# sim
+
+print(false ? "sim" : "nao")
+# nao
+
+## ===== 13. Ternário com expressão =====
+let idade = 20
+print(idade >= 18 ? "adulto" : "menor")
+# adulto
+
+## ===== 14. Ternário aninhado (right-associative) =====
+# false ? 1 : true ? 2 : 3  =>  false ? 1 : (true ? 2 : 3)  =>  2
+print(false ? 1 : true ? 2 : 3)
+# 2
+
+# true ? 1 : true ? 2 : 3  =>  1
+print(true ? 1 : true ? 2 : 3)
+# 1
+
+# false ? 1 : false ? 2 : 3  =>  3
+print(false ? 1 : false ? 2 : 3)
+# 3
+
+## ===== 15. Ternário triplo aninhado =====
+# false ? "a" : false ? "b" : true ? "c" : "d"
+# = false ? "a" : (false ? "b" : (true ? "c" : "d"))
+# = false ? "b" : "c"
+# = "c"
+print(false ? "a" : false ? "b" : true ? "c" : "d")
+# c
+
+## ===== 16. Ternário com truthy/falsy =====
+print(0 ? "truthy" : "falsy")
+# falsy
+
+print(42 ? "truthy" : "falsy")
+# truthy
+
+print("" ? "truthy" : "falsy")
+# falsy
+
+print("hi" ? "truthy" : "falsy")
+# truthy
+
+print(null ? "truthy" : "falsy")
+# falsy
+
+## ===== 17. Ternário em let =====
+let resultado = (5 > 3) ? "maior" : "menor"
+print(resultado)
+# maior
+
+## ===== 18. Ternário com operações =====
+let max = (a > b) ? a : b
+print(max)
+# 10
+
+## ===== 19. Escopo isolado — vários blocos independentes =====
+let counter = 0
+if (true) {
+    let counter = 10
+    print(counter)
+}
+if (true) {
+    let counter = 20
+    print(counter)
+}
+print(counter)
+# 10
+# 20
+# 0
+
+## ===== 20. if sem else, condição falsa — nada acontece =====
+if (false) {
+    print("ERRO: nunca deveria executar")
+}
+print("fim")
+# fim

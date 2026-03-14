@@ -1,0 +1,5 @@
+# Error test: increment on string
+# Expected: error about applying ++ to string type
+
+let a = "hello"
+a++

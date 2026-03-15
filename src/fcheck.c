@@ -1072,14 +1072,23 @@ static void extract_module_sigs(const char *mod_name, FigNode *program) {
     for (int i = 0; i < program->as.program.count; i++) {
         FigNode *stmt = program->as.program.stmts[i];
         if (!stmt) continue;
-        if (stmt->type == NODE_FN_DECL && stmt->as.fn.name) {
-            /* Count min args (without defaults) and max args */
+        if ((stmt->type == NODE_FN_DECL || stmt->type == NODE_ASYNC_FN)
+            && stmt->as.fn.name) {
+            /* Count min args (respecting optional/defaults) and max args */
+            int plimit = stmt->as.fn.has_rest
+                ? stmt->as.fn.param_count - 1 : stmt->as.fn.param_count;
             int min_argc = 0;
-            int max_argc = stmt->as.fn.param_count;
-            for (int p = 0; p < stmt->as.fn.param_count; p++) {
-                if (!stmt->as.fn.defaults || !stmt->as.fn.defaults[p])
-                    min_argc = p + 1;
+            for (int p = 0; p < plimit; p++) {
+                int is_opt = (stmt->as.fn.optional &&
+                              stmt->as.fn.optional[p]);
+                int has_def = (stmt->as.fn.defaults &&
+                               stmt->as.fn.defaults[p]);
+                if (is_opt || has_def)
+                    break;
+                min_argc++;
             }
+            int max_argc = stmt->as.fn.has_rest
+                ? -1 : stmt->as.fn.param_count;
             file_mod_add_fn(mod_name, stmt->as.fn.name,
                             min_argc, max_argc,
                             docstring_extract_return(stmt->as.fn.docstring));
@@ -2690,16 +2699,22 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         if (e->method_names[i] &&
                             strcmp(e->method_names[i], "init") == 0) {
                             FigNode *init = node->as.struct_decl.methods[i];
-                            int min_a = 0, max_a = init->as.fn.param_count;
-                            for (int p = init->as.fn.param_count - 1;
-                                 p >= 0; p--) {
-                                if (init->as.fn.optional &&
-                                    init->as.fn.optional[p])
-                                    min_a = 0; /* keep counting */
-                                else { min_a = p + 1; break; }
+                            int plimit = init->as.fn.has_rest
+                                ? init->as.fn.param_count - 1
+                                : init->as.fn.param_count;
+                            int min_a = 0;
+                            for (int p = 0; p < plimit; p++) {
+                                int is_opt = (init->as.fn.optional &&
+                                              init->as.fn.optional[p]);
+                                int has_def = (init->as.fn.defaults &&
+                                               init->as.fn.defaults[p]);
+                                if (is_opt || has_def)
+                                    break;
+                                min_a++;
                             }
                             e->fn_min_argc = min_a;
-                            e->fn_max_argc = max_a;
+                            e->fn_max_argc = init->as.fn.has_rest
+                                ? -1 : init->as.fn.param_count;
                         }
                     }
                 }

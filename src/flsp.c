@@ -1444,25 +1444,22 @@ static void handle_completion(const char *msg, int id) {
             if (!first) buf_cat(&b, ",");
             first = 0;
 
-            char detail[128];
-            if (sigs[i].max_argc < 0)
-                snprintf(detail, sizeof(detail), "%s.%s(%d+ args) -> %s",
-                         sigs[i].module, sigs[i].name, sigs[i].min_argc,
-                         fig_type_name(sigs[i].return_type));
-            else if (sigs[i].min_argc == sigs[i].max_argc)
-                snprintf(detail, sizeof(detail), "%s.%s(%d args) -> %s",
-                         sigs[i].module, sigs[i].name, sigs[i].min_argc,
-                         fig_type_name(sigs[i].return_type));
-            else
-                snprintf(detail, sizeof(detail), "%s.%s(%d-%d args) -> %s",
-                         sigs[i].module, sigs[i].name,
-                         sigs[i].min_argc, sigs[i].max_argc,
-                         fig_type_name(sigs[i].return_type));
+            const char *p = sigs[i].params && sigs[i].params[0]
+                            ? sigs[i].params : "";
+            char detail[256];
+            snprintf(detail, sizeof(detail), "%s.%s(%s) -> %s",
+                     sigs[i].module, sigs[i].name, p,
+                     fig_type_name(sigs[i].return_type));
 
             buf_cat(&b, "{\"label\":\"");
             buf_cat(&b, sigs[i].name);
             buf_cat(&b, "\",\"kind\":3,\"detail\":");
             buf_json_string(&b, detail);
+            if (sigs[i].doc && sigs[i].doc[0]) {
+                buf_cat(&b, ",\"documentation\":{\"kind\":\"markdown\",\"value\":");
+                buf_json_string(&b, sigs[i].doc);
+                buf_cat(&b, "}");
+            }
             buf_cat(&b, "}");
         }
 
@@ -1532,24 +1529,22 @@ static void handle_completion(const char *msg, int id) {
             if (!first) buf_cat(&b, ",");
             first = 0;
 
-            char detail[128];
-            if (bis[i].max_argc < 0)
-                snprintf(detail, sizeof(detail), "%s(%d+ args) -> %s",
-                         bis[i].name, bis[i].min_argc,
-                         fig_type_name(bis[i].return_type));
-            else if (bis[i].min_argc == bis[i].max_argc)
-                snprintf(detail, sizeof(detail), "%s(%d args) -> %s",
-                         bis[i].name, bis[i].min_argc,
-                         fig_type_name(bis[i].return_type));
-            else
-                snprintf(detail, sizeof(detail), "%s(%d-%d args) -> %s",
-                         bis[i].name, bis[i].min_argc, bis[i].max_argc,
-                         fig_type_name(bis[i].return_type));
+            const char *p = bis[i].params && bis[i].params[0]
+                            ? bis[i].params : "";
+            char detail[256];
+            snprintf(detail, sizeof(detail), "%s(%s) -> %s",
+                     bis[i].name, p,
+                     fig_type_name(bis[i].return_type));
 
             buf_cat(&b, "{\"label\":\"");
             buf_cat(&b, bis[i].name);
             buf_cat(&b, "\",\"kind\":3,\"detail\":");
             buf_json_string(&b, detail);
+            if (bis[i].doc && bis[i].doc[0]) {
+                buf_cat(&b, ",\"documentation\":{\"kind\":\"markdown\",\"value\":");
+                buf_json_string(&b, bis[i].doc);
+                buf_cat(&b, "}");
+            }
             buf_cat(&b, "}");
         }
 
@@ -1928,6 +1923,179 @@ static void hover_var(FigNode *let, Buf *hb,
     }
 }
 
+static void handle_signature_help(const char *msg, int id) {
+    const char *params = json_find_key(msg, "params");
+    const char *td = json_find_key(params, "textDocument");
+    char *uri = json_get_string(td, "uri");
+    const char *pos_obj = json_find_key(params, "position");
+    int line = json_get_int(pos_obj, "line");
+    int col  = json_get_int(pos_obj, "character");
+
+    Doc *doc = uri ? doc_find(uri) : NULL;
+    if (!doc || !doc->content) {
+        lsp_respond(id, "null");
+        free(uri);
+        return;
+    }
+
+    /* Navigate to the current line */
+    const char *text = doc->content;
+    const char *lp = text;
+    for (int i = 0; i < line && *lp; i++) {
+        while (*lp && *lp != '\n') lp++;
+        if (*lp) lp++;
+    }
+    int line_len = 0;
+    while (lp[line_len] && lp[line_len] != '\n') line_len++;
+    if (col > line_len) col = line_len;
+
+    /* Walk backward from cursor to find the unmatched '(' */
+    int depth = 0;
+    int paren_pos = -1;
+    int active_param = 0;
+    for (int i = col - 1; i >= 0; i--) {
+        char c = lp[i];
+        if (c == ')') depth++;
+        else if (c == '(') {
+            if (depth == 0) { paren_pos = i; break; }
+            depth--;
+        } else if (c == ',' && depth == 0) {
+            active_param++;
+        }
+    }
+
+    if (paren_pos < 0) {
+        lsp_respond(id, "null");
+        free(uri);
+        return;
+    }
+
+    /* Extract the function name (and optional module) before '(' */
+    int name_end = paren_pos;
+    int name_start = name_end;
+    while (name_start > 0 && (isalnum((unsigned char)lp[name_start - 1]) ||
+                               lp[name_start - 1] == '_'))
+        name_start--;
+
+    char fn_name[128] = "";
+    char mod_name[128] = "";
+    int nlen = name_end - name_start;
+    if (nlen <= 0 || nlen >= (int)sizeof(fn_name)) {
+        lsp_respond(id, "null");
+        free(uri);
+        return;
+    }
+    memcpy(fn_name, lp + name_start, nlen);
+    fn_name[nlen] = '\0';
+
+    /* Check for module prefix: module.fn( */
+    if (name_start > 0 && lp[name_start - 1] == '.') {
+        int ms = name_start - 1;
+        while (ms > 0 && (isalnum((unsigned char)lp[ms - 1]) ||
+                           lp[ms - 1] == '_'))
+            ms--;
+        int mlen = name_start - 1 - ms;
+        if (mlen > 0 && mlen < (int)sizeof(mod_name)) {
+            memcpy(mod_name, lp + ms, mlen);
+            mod_name[mlen] = '\0';
+        }
+    }
+
+    /* Look up the function signature */
+    const char *sig_params = NULL;
+    const char *sig_doc = NULL;
+    const char *sig_ret = NULL;
+
+    if (mod_name[0]) {
+        int fn_count;
+        const ModFnSignature *sigs = fig_get_mod_fn_sigs(&fn_count);
+        for (int i = 0; i < fn_count; i++) {
+            if (strcmp(sigs[i].module, mod_name) == 0 &&
+                strcmp(sigs[i].name, fn_name) == 0) {
+                sig_params = sigs[i].params;
+                sig_doc = sigs[i].doc;
+                sig_ret = fig_type_name(sigs[i].return_type);
+                break;
+            }
+        }
+    } else {
+        int fn_count;
+        const FnSignature *sigs = fig_get_builtin_sigs(&fn_count);
+        for (int i = 0; i < fn_count; i++) {
+            if (strcmp(sigs[i].name, fn_name) == 0) {
+                sig_params = sigs[i].params;
+                sig_doc = sigs[i].doc;
+                sig_ret = fig_type_name(sigs[i].return_type);
+                break;
+            }
+        }
+    }
+
+    if (!sig_params || !sig_params[0]) {
+        lsp_respond(id, "null");
+        free(uri);
+        return;
+    }
+
+    /* Build the signature label: "fn(param1, param2) -> type" */
+    Buf sb;
+    buf_init(&sb);
+
+    char label[512];
+    if (mod_name[0])
+        snprintf(label, sizeof(label), "%s.%s(%s) -> %s",
+                 mod_name, fn_name, sig_params, sig_ret ? sig_ret : "any");
+    else
+        snprintf(label, sizeof(label), "%s(%s) -> %s",
+                 fn_name, sig_params, sig_ret ? sig_ret : "any");
+
+    /* Build ParameterInformation array by splitting params on ", " */
+    Buf param_buf;
+    buf_init(&param_buf);
+    buf_cat(&param_buf, "[");
+
+    char params_copy[512];
+    snprintf(params_copy, sizeof(params_copy), "%s", sig_params);
+    int pi = 0;
+    char *saveptr = NULL;
+    char *tok = strtok_r(params_copy, ",", &saveptr);
+    while (tok) {
+        while (*tok == ' ') tok++;
+        if (pi > 0) buf_cat(&param_buf, ",");
+        buf_cat(&param_buf, "{\"label\":\"");
+        /* Escape the token for JSON */
+        for (const char *c = tok; *c; c++) {
+            if (*c == '"') buf_cat(&param_buf, "\\\"");
+            else if (*c == '\\') buf_cat(&param_buf, "\\\\");
+            else { char tmp[2] = {*c, '\0'}; buf_cat(&param_buf, tmp); }
+        }
+        buf_cat(&param_buf, "\"}");
+        pi++;
+        tok = strtok_r(NULL, ",", &saveptr);
+    }
+    buf_cat(&param_buf, "]");
+
+    /* Build the full response */
+    buf_cat(&sb, "{\"signatures\":[{\"label\":");
+    buf_json_string(&sb, label);
+    if (sig_doc && sig_doc[0]) {
+        buf_cat(&sb, ",\"documentation\":{\"kind\":\"markdown\",\"value\":");
+        buf_json_string(&sb, sig_doc);
+        buf_cat(&sb, "}");
+    }
+    buf_cat(&sb, ",\"parameters\":");
+    buf_cat(&sb, param_buf.data);
+    buf_cat(&sb, "}],\"activeSignature\":0,\"activeParameter\":");
+    buf_printf(&sb, "%d", active_param < pi ? active_param : pi - 1);
+    buf_cat(&sb, "}");
+
+    lsp_respond(id, sb.data);
+
+    buf_free(&sb);
+    buf_free(&param_buf);
+    free(uri);
+}
+
 static void handle_hover(const char *msg, int id) {
     const char *params = json_find_key(msg, "params");
     const char *td = json_find_key(params, "textDocument");
@@ -1954,7 +2122,7 @@ static void handle_hover(const char *msg, int id) {
         return;
     }
 
-    char hover[512] = "";
+    char hover[1024] = "";
 
     /* Module function */
     if (module[0]) {
@@ -1963,20 +2131,19 @@ static void handle_hover(const char *msg, int id) {
         for (int i = 0; i < fn_count; i++) {
             if (strcmp(sigs[i].module, module) == 0 &&
                 strcmp(sigs[i].name, word) == 0) {
-                if (sigs[i].max_argc < 0)
+                const char *p = sigs[i].params && sigs[i].params[0]
+                                ? sigs[i].params : "";
+                const char *d = sigs[i].doc && sigs[i].doc[0]
+                                ? sigs[i].doc : NULL;
+                if (d)
                     snprintf(hover, sizeof(hover),
-                             "```\n%s.%s(%d+ args) -> %s\n```",
-                             module, word, sigs[i].min_argc,
-                             fig_type_name(sigs[i].return_type));
-                else if (sigs[i].min_argc == sigs[i].max_argc)
-                    snprintf(hover, sizeof(hover),
-                             "```\n%s.%s(%d args) -> %s\n```",
-                             module, word, sigs[i].min_argc,
-                             fig_type_name(sigs[i].return_type));
+                             "```fig\n%s.%s(%s) -> %s\n```\n\n%s",
+                             module, word, p,
+                             fig_type_name(sigs[i].return_type), d);
                 else
                     snprintf(hover, sizeof(hover),
-                             "```\n%s.%s(%d-%d args) -> %s\n```",
-                             module, word, sigs[i].min_argc, sigs[i].max_argc,
+                             "```fig\n%s.%s(%s) -> %s\n```",
+                             module, word, p,
                              fig_type_name(sigs[i].return_type));
                 break;
             }
@@ -2003,20 +2170,19 @@ static void handle_hover(const char *msg, int id) {
         const FnSignature *bis = fig_get_builtin_sigs(&bi_count);
         for (int i = 0; i < bi_count; i++) {
             if (strcmp(bis[i].name, word) == 0) {
-                if (bis[i].max_argc < 0)
+                const char *p = bis[i].params && bis[i].params[0]
+                                ? bis[i].params : "";
+                const char *d = bis[i].doc && bis[i].doc[0]
+                                ? bis[i].doc : NULL;
+                if (d)
                     snprintf(hover, sizeof(hover),
-                             "```\n%s(%d+ args) -> %s\n```\nBuiltin function",
-                             word, bis[i].min_argc,
-                             fig_type_name(bis[i].return_type));
-                else if (bis[i].min_argc == bis[i].max_argc)
-                    snprintf(hover, sizeof(hover),
-                             "```\n%s(%d args) -> %s\n```\nBuiltin function",
-                             word, bis[i].min_argc,
-                             fig_type_name(bis[i].return_type));
+                             "```fig\n%s(%s) -> %s\n```\n\nBuiltin: %s",
+                             word, p,
+                             fig_type_name(bis[i].return_type), d);
                 else
                     snprintf(hover, sizeof(hover),
-                             "```\n%s(%d-%d args) -> %s\n```\nBuiltin function",
-                             word, bis[i].min_argc, bis[i].max_argc,
+                             "```fig\n%s(%s) -> %s\n```\n\nBuiltin function",
+                             word, p,
                              fig_type_name(bis[i].return_type));
                 break;
             }
@@ -2832,6 +2998,8 @@ int fig_lsp_main(void) {
                         "\"triggerCharacters\":[\".\",\"\\\"\"  ],"
                         "\"resolveProvider\":false},"
                     "\"hoverProvider\":true,"
+                    "\"signatureHelpProvider\":{"
+                        "\"triggerCharacters\":[\"(\",\",\"]},"
                     "\"definitionProvider\":true,"
                     "\"documentSymbolProvider\":true"
                 "},"
@@ -2919,6 +3087,9 @@ int fig_lsp_main(void) {
         }
         else if (strcmp(method, "textDocument/hover") == 0) {
             handle_hover(msg, id);
+        }
+        else if (strcmp(method, "textDocument/signatureHelp") == 0) {
+            handle_signature_help(msg, id);
         }
         else if (strcmp(method, "textDocument/definition") == 0) {
             handle_definition(msg, id);

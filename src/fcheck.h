@@ -61,6 +61,8 @@ typedef struct {
     int min_argc;
     int max_argc;       /* -1 = variadic */
     FigType return_type;
+    const char *params; /* e.g. "value, fallback" */
+    const char *doc;    /* short description */
 } FnSignature;
 
 /* --- Module function signature --- */
@@ -70,6 +72,8 @@ typedef struct {
     int min_argc;
     int max_argc;       /* -1 = variadic */
     FigType return_type;
+    const char *params; /* e.g. "list, fn" */
+    const char *doc;    /* short description */
 } ModFnSignature;
 
 /* --- Module property --- */

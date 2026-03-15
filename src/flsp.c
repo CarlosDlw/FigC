@@ -756,7 +756,7 @@ static void collect_user_completions(FigNode *node, Buf *b, int *first,
                 if (prefix[0] && strncmp(n, prefix, strlen(prefix)) != 0) break;
                 if (!*first) buf_cat(b, ",");
                 *first = 0;
-                char det[256];
+                char det[512];
                 int p = 0;
                 p += snprintf(det + p, sizeof(det) - p, "%s(", n);
                 for (int j = 0; j < s->as.fn.param_count; j++) {
@@ -768,11 +768,35 @@ static void collect_user_completions(FigNode *node, Buf *b, int *first,
                     if (s->as.fn.optional && s->as.fn.optional[j])
                         p += snprintf(det + p, sizeof(det) - p, "?");
                 }
-                snprintf(det + p, sizeof(det) - p, ")");
+                /* Extract @return from docstring for detail */
+                const char *uret = NULL;
+                int uret_len = 0;
+                if (s->as.fn.docstring) {
+                    const char *r = strstr(s->as.fn.docstring, "@return");
+                    if (r) {
+                        const char *rs = r + 7;
+                        while (*rs == ' ') rs++;
+                        const char *re = rs;
+                        while (*re && *re != '\n') re++;
+                        while (re > rs && re[-1] == ' ') re--;
+                        if (re > rs) { uret = rs; uret_len = (int)(re - rs); }
+                    }
+                }
+                if (uret)
+                    snprintf(det + p, sizeof(det) - p, ") -> %.*s",
+                             uret_len, uret);
+                else
+                    snprintf(det + p, sizeof(det) - p, ")");
                 buf_cat(b, "{\"label\":");
                 buf_json_string(b, n);
                 buf_cat(b, ",\"kind\":3,\"detail\":");
                 buf_json_string(b, det);
+                /* Add documentation from docstring */
+                if (s->as.fn.docstring && s->as.fn.docstring[0]) {
+                    buf_cat(b, ",\"documentation\":{\"kind\":\"markdown\",\"value\":");
+                    buf_json_string(b, s->as.fn.docstring);
+                    buf_cat(b, "}");
+                }
                 buf_cat(b, "}");
                 break;
             }
@@ -2031,7 +2055,25 @@ static void handle_signature_help(const char *msg, int id) {
         }
     }
 
-    if (!sig_params || !sig_params[0]) {
+    /* If no builtin/module match, try user-defined functions from AST */
+    FigNode *user_fn = NULL;
+    if (!sig_params && !mod_name[0]) {
+        FigParser parser;
+        FigNode *program = fig_parse(doc->content, uri_to_path(uri), &parser);
+        if (program && program->type == NODE_PROGRAM) {
+            for (int i = 0; i < program->as.program.count; i++) {
+                FigNode *s = program->as.program.stmts[i];
+                if (!s) continue;
+                if ((s->type == NODE_FN_DECL || s->type == NODE_ASYNC_FN) &&
+                    s->as.fn.name && strcmp(s->as.fn.name, fn_name) == 0) {
+                    user_fn = s;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (!sig_params && !user_fn) {
         lsp_respond(id, "null");
         free(uri);
         return;
@@ -2042,51 +2084,104 @@ static void handle_signature_help(const char *msg, int id) {
     buf_init(&sb);
 
     char label[512];
-    if (mod_name[0])
-        snprintf(label, sizeof(label), "%s.%s(%s) -> %s",
-                 mod_name, fn_name, sig_params, sig_ret ? sig_ret : "any");
-    else
-        snprintf(label, sizeof(label), "%s(%s) -> %s",
-                 fn_name, sig_params, sig_ret ? sig_ret : "any");
-
-    /* Build ParameterInformation array by splitting params on ", " */
     Buf param_buf;
     buf_init(&param_buf);
     buf_cat(&param_buf, "[");
-
-    char params_copy[512];
-    snprintf(params_copy, sizeof(params_copy), "%s", sig_params);
     int pi = 0;
-    char *saveptr = NULL;
-    char *tok = strtok_r(params_copy, ",", &saveptr);
-    while (tok) {
-        while (*tok == ' ') tok++;
-        if (pi > 0) buf_cat(&param_buf, ",");
-        buf_cat(&param_buf, "{\"label\":\"");
-        /* Escape the token for JSON */
-        for (const char *c = tok; *c; c++) {
-            if (*c == '"') buf_cat(&param_buf, "\\\"");
-            else if (*c == '\\') buf_cat(&param_buf, "\\\\");
-            else { char tmp[2] = {*c, '\0'}; buf_cat(&param_buf, tmp); }
+
+    if (user_fn) {
+        /* Build label and params from user function AST node */
+        int lp = 0;
+        lp += snprintf(label + lp, sizeof(label) - lp, "%s(", fn_name);
+        for (int j = 0; j < user_fn->as.fn.param_count; j++) {
+            if (j > 0) lp += snprintf(label + lp, sizeof(label) - lp, ", ");
+            if (user_fn->as.fn.has_rest &&
+                j == user_fn->as.fn.param_count - 1)
+                lp += snprintf(label + lp, sizeof(label) - lp, "...");
+            lp += snprintf(label + lp, sizeof(label) - lp, "%s",
+                           user_fn->as.fn.params[j]);
+            if (user_fn->as.fn.optional && user_fn->as.fn.optional[j])
+                lp += snprintf(label + lp, sizeof(label) - lp, "?");
+
+            /* Parameter info */
+            if (pi > 0) buf_cat(&param_buf, ",");
+            buf_cat(&param_buf, "{\"label\":\"");
+            if (user_fn->as.fn.has_rest &&
+                j == user_fn->as.fn.param_count - 1)
+                buf_cat(&param_buf, "...");
+            buf_cat(&param_buf, user_fn->as.fn.params[j]);
+            if (user_fn->as.fn.optional && user_fn->as.fn.optional[j])
+                buf_cat(&param_buf, "?");
+            buf_cat(&param_buf, "\"}");
+            pi++;
         }
-        buf_cat(&param_buf, "\"}");
-        pi++;
-        tok = strtok_r(NULL, ",", &saveptr);
+        /* Extract @return from docstring */
+        const char *uret = NULL;
+        int uret_len = 0;
+        if (user_fn->as.fn.docstring) {
+            const char *r = strstr(user_fn->as.fn.docstring, "@return");
+            if (r) {
+                const char *rs = r + 7;
+                while (*rs == ' ') rs++;
+                const char *re = rs;
+                while (*re && *re != '\n') re++;
+                while (re > rs && re[-1] == ' ') re--;
+                if (re > rs) { uret = rs; uret_len = (int)(re - rs); }
+            }
+        }
+        if (uret)
+            snprintf(label + lp, sizeof(label) - lp, ") -> %.*s",
+                     uret_len, uret);
+        else
+            snprintf(label + lp, sizeof(label) - lp, ")");
+    } else {
+        /* Builtin/module: use sig_params string */
+        if (mod_name[0])
+            snprintf(label, sizeof(label), "%s.%s(%s) -> %s",
+                     mod_name, fn_name, sig_params, sig_ret ? sig_ret : "any");
+        else
+            snprintf(label, sizeof(label), "%s(%s) -> %s",
+                     fn_name, sig_params, sig_ret ? sig_ret : "any");
+
+        char params_copy[512];
+        snprintf(params_copy, sizeof(params_copy), "%s", sig_params);
+        char *saveptr = NULL;
+        char *tok = strtok_r(params_copy, ",", &saveptr);
+        while (tok) {
+            while (*tok == ' ') tok++;
+            if (pi > 0) buf_cat(&param_buf, ",");
+            buf_cat(&param_buf, "{\"label\":\"");
+            for (const char *c = tok; *c; c++) {
+                if (*c == '"') buf_cat(&param_buf, "\\\"");
+                else if (*c == '\\') buf_cat(&param_buf, "\\\\");
+                else { char tmp[2] = {*c, '\0'}; buf_cat(&param_buf, tmp); }
+            }
+            buf_cat(&param_buf, "\"}");
+            pi++;
+            tok = strtok_r(NULL, ",", &saveptr);
+        }
     }
     buf_cat(&param_buf, "]");
 
     /* Build the full response */
     buf_cat(&sb, "{\"signatures\":[{\"label\":");
     buf_json_string(&sb, label);
-    if (sig_doc && sig_doc[0]) {
+
+    /* Documentation: builtin doc or user docstring */
+    if (user_fn && user_fn->as.fn.docstring && user_fn->as.fn.docstring[0]) {
+        buf_cat(&sb, ",\"documentation\":{\"kind\":\"markdown\",\"value\":");
+        buf_json_string(&sb, user_fn->as.fn.docstring);
+        buf_cat(&sb, "}");
+    } else if (sig_doc && sig_doc[0]) {
         buf_cat(&sb, ",\"documentation\":{\"kind\":\"markdown\",\"value\":");
         buf_json_string(&sb, sig_doc);
         buf_cat(&sb, "}");
     }
+
     buf_cat(&sb, ",\"parameters\":");
     buf_cat(&sb, param_buf.data);
     buf_cat(&sb, "}],\"activeSignature\":0,\"activeParameter\":");
-    buf_printf(&sb, "%d", active_param < pi ? active_param : pi - 1);
+    buf_printf(&sb, "%d", pi > 0 ? (active_param < pi ? active_param : pi - 1) : 0);
     buf_cat(&sb, "}");
 
     lsp_respond(id, sb.data);

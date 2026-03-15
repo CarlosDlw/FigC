@@ -7,6 +7,7 @@
 
 #define FIG_TOML_MAX_DEPS   64
 #define FIG_TOML_MAX_NATIVE 16
+#define FIG_TOML_MAX_TASKS  32
 
 /* Parsed fig.toml */
 typedef struct {
@@ -29,6 +30,13 @@ typedef struct {
     /* [native] */
     char *native_libs[FIG_TOML_MAX_NATIVE];
     int native_count;
+
+    /* [tasks] — name=command pairs */
+    struct {
+        char *name;      /* task name             */
+        char *command;   /* shell command         */
+    } tasks[FIG_TOML_MAX_TASKS];
+    int task_count;
 } FigToml;
 
 /* Parse a fig.toml file. Returns 0 on success, non-zero on error.

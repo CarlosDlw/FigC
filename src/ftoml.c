@@ -85,6 +85,7 @@ enum {
     SECTION_AUTHORS,
     SECTION_DEPS,
     SECTION_NATIVE,
+    SECTION_TASKS,
     SECTION_UNKNOWN
 };
 
@@ -93,6 +94,7 @@ static int identify_section(const char *name) {
     if (strcmp(name, "authors") == 0)  return SECTION_AUTHORS;
     if (strcmp(name, "deps") == 0)     return SECTION_DEPS;
     if (strcmp(name, "native") == 0)   return SECTION_NATIVE;
+    if (strcmp(name, "tasks") == 0)    return SECTION_TASKS;
     return SECTION_UNKNOWN;
 }
 
@@ -165,6 +167,16 @@ static void assign_field(FigToml *t, int section, const char *key,
             t->deps[t->dep_count].key = fig_strdup(key);
             t->deps[t->dep_count].version = value;
             t->dep_count++;
+        } else {
+            fig_free(value);
+        }
+        break;
+
+    case SECTION_TASKS:
+        if (t->task_count < FIG_TOML_MAX_TASKS) {
+            t->tasks[t->task_count].name = fig_strdup(key);
+            t->tasks[t->task_count].command = value;
+            t->task_count++;
         } else {
             fig_free(value);
         }
@@ -317,6 +329,10 @@ void fig_toml_free(FigToml *t) {
     }
     for (int i = 0; i < t->native_count; i++) {
         fig_free(t->native_libs[i]);
+    }
+    for (int i = 0; i < t->task_count; i++) {
+        fig_free(t->tasks[i].name);
+        fig_free(t->tasks[i].command);
     }
     memset(t, 0, sizeof(*t));
 }

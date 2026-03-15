@@ -19,6 +19,7 @@
 #include "fpool.h"
 
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <dirent.h>
 #include <limits.h>
@@ -985,6 +986,52 @@ static int cmd_update(const char *pkg_key) {
 }
 
 
+/* ---- fig tasks / fig task ---- */
+
+static int cmd_tasks(void) {
+    FigToml toml;
+    if (fig_toml_parse_file("fig.toml", &toml) != 0) {
+        fprintf(stderr, "fig: no fig.toml in current directory\n");
+        return 1;
+    }
+
+    if (toml.task_count == 0) {
+        printf("no tasks defined in fig.toml\n");
+        fig_toml_free(&toml);
+        return 0;
+    }
+
+    printf("tasks:\n");
+    for (int i = 0; i < toml.task_count; i++) {
+        printf("  %-16s %s\n", toml.tasks[i].name, toml.tasks[i].command);
+    }
+
+    fig_toml_free(&toml);
+    return 0;
+}
+
+static int cmd_task_run(const char *name) {
+    FigToml toml;
+    if (fig_toml_parse_file("fig.toml", &toml) != 0) {
+        fprintf(stderr, "fig: no fig.toml in current directory\n");
+        return 1;
+    }
+
+    for (int i = 0; i < toml.task_count; i++) {
+        if (strcmp(toml.tasks[i].name, name) == 0) {
+            int rc = system(toml.tasks[i].command);
+            fig_toml_free(&toml);
+            return WEXITSTATUS(rc);
+        }
+    }
+
+    fprintf(stderr, "fig: unknown task '%s'\n", name);
+    fprintf(stderr, "  run 'fig tasks' to see available tasks\n");
+    fig_toml_free(&toml);
+    return 1;
+}
+
+
 /* ---- usage ---- */
 
 static void print_usage(void) {
@@ -1001,6 +1048,8 @@ static void print_usage(void) {
     fprintf(stderr, "  fig list .             list project dependencies\n");
     fprintf(stderr, "  fig register .         register current project locally\n");
     fprintf(stderr, "  fig update <user/pkg>  update a package from GitHub\n");
+    fprintf(stderr, "  fig tasks              list project tasks\n");
+    fprintf(stderr, "  fig task <name>        run a project task\n");
     fprintf(stderr, "  fig lsp                start the LSP server\n");
 }
 
@@ -1076,6 +1125,18 @@ int main(int argc, char **argv) {
             return 1;
         }
         return cmd_update(argv[2]);
+    }
+
+    if (strcmp(cmd, "tasks") == 0) {
+        return cmd_tasks();
+    }
+
+    if (strcmp(cmd, "task") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "fig: 'task' requires a task name\n");
+            return 1;
+        }
+        return cmd_task_run(argv[2]);
     }
 
     if (strcmp(cmd, "lsp") == 0) {

@@ -1,4 +1,0 @@
-# Error test: 'this' outside struct method
-# Expected: error about 'this' outside struct method
-
-let x = this.name

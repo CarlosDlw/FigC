@@ -21,6 +21,11 @@ int fig_module_is_builtin(const char *name);
 FigValue fig_module_load_file(const char *rel_path, const char *importer_file,
                               FigState *state);
 
+/* Load a third-party package by key (e.g. "carlos/my-lib").
+** Looks up the registry, resolves path+main, delegates to fig_module_load_file.
+** Returns VAL_NULL if the package is not installed. */
+FigValue fig_module_load_third_party(const char *pkg_key, FigState *state);
+
 /* Free the global module cache (call at program exit) */
 void fig_module_cache_free(void);
 

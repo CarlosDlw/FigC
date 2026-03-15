@@ -55,6 +55,7 @@ struct FigList {
     FigValue *items;
     int count;
     int capacity;
+    int ref_count;
 };
 
 struct FigObject {

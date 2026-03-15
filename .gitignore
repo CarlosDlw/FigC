@@ -2,3 +2,9 @@
 *.o
 script.fig
 src/fig
+editors/
+*.py
+.vscode/
+proj/
+main.fig
+melhorias.md

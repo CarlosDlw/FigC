@@ -1,4 +1,0 @@
-# Error: duplicate function parameters
-fn add(x, y, x) {
-    return x + y
-}

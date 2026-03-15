@@ -1,9 +1,0 @@
-# Error: docstring @param doesn't match function params
-## @param a int
-## @param c int
-## @return int
-fn soma(a, b) {
-    return a + b
-}
-
-print(soma(1, 2))

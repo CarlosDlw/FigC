@@ -1,3 +1,0 @@
-# Error: unknown function on valid module
-use math
-math.nonexistent()

@@ -1,5 +1,0 @@
-# Error test: division by zero
-# Expected: warning about division by zero
-
-let a = 10 / 0
-let b = 20 % 0

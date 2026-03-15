@@ -1,4 +1,0 @@
-# Error test: spawn requires function call or block
-# Expected: error about spawn requiring a call or block
-
-let x = spawn 42

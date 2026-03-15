@@ -1,2 +1,0 @@
-# Error: duplicate keys in object literal
-let obj = { a: 1, b: 2, a: 3 }

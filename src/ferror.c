@@ -3,6 +3,48 @@
 */
 
 #include "ferror.h"
+#include <stdlib.h>
+
+/* ---- Diagnostic sink (for LSP) ---- */
+
+static FigDiagList *diag_sink = NULL;
+
+void fig_diag_init(FigDiagList *list) {
+    list->capacity = 32;
+    list->items = malloc(sizeof(FigDiagnostic) * list->capacity);
+    list->count = 0;
+}
+
+void fig_diag_free(FigDiagList *list) {
+    free(list->items);
+    list->items = NULL;
+    list->count = 0;
+    list->capacity = 0;
+}
+
+void fig_diag_clear(FigDiagList *list) {
+    list->count = 0;
+}
+
+void fig_diag_set_sink(FigDiagList *sink) {
+    diag_sink = sink;
+}
+
+static void diag_push(int line, int col, int severity, const char *msg) {
+    if (diag_sink->count >= diag_sink->capacity) {
+        diag_sink->capacity *= 2;
+        diag_sink->items = realloc(diag_sink->items,
+                                   sizeof(FigDiagnostic) * diag_sink->capacity);
+    }
+    FigDiagnostic *d = &diag_sink->items[diag_sink->count++];
+    d->line = line;
+    d->col = col;
+    d->severity = severity;
+    strncpy(d->message, msg, sizeof(d->message) - 1);
+    d->message[sizeof(d->message) - 1] = '\0';
+}
+
+/* ---- Display helpers ---- */
 
 /* Find the start of a given 1-based line in source */
 static const char *find_line_start(const char *source, int line) {
@@ -34,6 +76,18 @@ static int digit_count(int n) {
 
 void fig_error_report(const char *source, const char *filename,
                       int line, int col, const char *fmt, ...) {
+    char msg[512];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, args);
+    va_end(args);
+
+    /* If sink is active, push diagnostic instead of printing */
+    if (diag_sink) {
+        diag_push(line, col, 1, msg);
+        return;
+    }
+
     /* Header: file:line:col */
     fprintf(stderr, "\n");
     if (filename) {
@@ -62,12 +116,7 @@ void fig_error_report(const char *source, const char *filename,
     }
 
     /* Error message */
-    fprintf(stderr, "  ");
-    va_list args;
-    va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
-    va_end(args);
-    fprintf(stderr, "\n\n");
+    fprintf(stderr, "  %s\n\n", msg);
 }
 
 void fig_runtime_error(FigState *state, int line, const char *fmt, ...) {
@@ -94,6 +143,18 @@ void fig_runtime_error(FigState *state, int line, const char *fmt, ...) {
 
 void fig_warning_report(const char *source, const char *filename,
                         int line, int col, const char *fmt, ...) {
+    char msg[512];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, args);
+    va_end(args);
+
+    /* If sink is active, push diagnostic instead of printing */
+    if (diag_sink) {
+        diag_push(line, col, 2, msg);
+        return;
+    }
+
     /* Header: file:line:col */
     fprintf(stderr, "\n");
     if (filename) {
@@ -122,10 +183,5 @@ void fig_warning_report(const char *source, const char *filename,
     }
 
     /* Warning message */
-    fprintf(stderr, "  ");
-    va_list args;
-    va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
-    va_end(args);
-    fprintf(stderr, "\n\n");
+    fprintf(stderr, "  %s\n\n", msg);
 }

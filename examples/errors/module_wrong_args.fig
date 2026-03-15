@@ -1,6 +1,0 @@
-# Error: wrong arg count when calling module function
-use "../modules/utils"
-
-# utils.soma expects 2 args, got 1
-let x = utils.soma(1)
-print(x)

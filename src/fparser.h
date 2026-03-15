@@ -94,6 +94,7 @@ struct FigNode {
         struct {
             char *name;
             FigNode *init;      /* NULL if no initializer */
+            char *docstring;    /* raw ## lines, NULL if none */
         } let;
 
         /* NODE_ASSIGN: name op= expr */
@@ -294,11 +295,12 @@ struct FigNode {
             FigNode **variant_values;  /* NULL entry = auto */
         } enum_decl;
 
-        /* NODE_USE: use <module_name> or use "./path" */
+        /* NODE_USE: use <module_name> or use "./path" or use "author/pkg" */
         struct {
             char *name;          /* namespace name (ident or basename) */
-            char *path;          /* file path (NULL = builtin) */
+            char *path;          /* file path or pkg key (NULL = builtin) */
             int is_file;         /* 1 = file module, 0 = builtin */
+            int is_third_party;  /* 1 = third-party package */
         } use_stmt;
 
         /* NODE_AWAIT / NODE_SPAWN: single child expression */
@@ -371,6 +373,7 @@ typedef struct {
     const char *source;     /* full source for error reporting */
     const char *filename;   /* file path for error reporting */
     int had_error;
+    int panic_mode;         /* suppress cascading errors (cleared by synchronize) */
     int depth;              /* recursion depth for expression parsing */
     char error_msg[256];
     char *pending_doc;      /* accumulated ## doc comment text */

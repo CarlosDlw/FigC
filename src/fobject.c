@@ -161,6 +161,7 @@ FigList *fig_list_new(void) {
     FigList *l = fig_alloc(sizeof(FigList));
     l->count = 0;
     l->capacity = 4;
+    l->ref_count = 1;
     l->items = fig_alloc(sizeof(FigValue) * l->capacity);
     return l;
 }
@@ -436,6 +437,16 @@ void fig_value_free(FigValue *v) {
         v->type = VAL_NULL;
         return;
     }
+    if (v->type == VAL_LIST) {
+        FigList *list = v->as.list;
+        list->ref_count--;
+        if (list->ref_count > 0) {
+            v->as.list = NULL;
+            v->type = VAL_NULL;
+            return;
+        }
+        /* ref_count reached 0 — fall through to iterative free */
+    }
     if (v->type != VAL_LIST && v->type != VAL_OBJECT) {
         v->type = VAL_NULL;
         return;
@@ -479,7 +490,10 @@ void fig_value_free(FigValue *v) {
                 if (item->type == VAL_STRING) {
                     fig_free(item->as.string);
                 } else if (item->type == VAL_LIST && item->as.list) {
-                    FREE_PUSH(SF_LIST, list, item->as.list);
+                    item->as.list->ref_count--;
+                    if (item->as.list->ref_count <= 0) {
+                        FREE_PUSH(SF_LIST, list, item->as.list);
+                    }
                 } else if (item->type == VAL_OBJECT && item->as.object) {
                     FREE_PUSH(SF_OBJECT, obj, item->as.object);
                 } else if (item->type == VAL_ENUM && item->as.enumval) {
@@ -502,7 +516,10 @@ void fig_value_free(FigValue *v) {
                 if (item->type == VAL_STRING) {
                     fig_free(item->as.string);
                 } else if (item->type == VAL_LIST && item->as.list) {
-                    FREE_PUSH(SF_LIST, list, item->as.list);
+                    item->as.list->ref_count--;
+                    if (item->as.list->ref_count <= 0) {
+                        FREE_PUSH(SF_LIST, list, item->as.list);
+                    }
                 } else if (item->type == VAL_OBJECT && item->as.object) {
                     FREE_PUSH(SF_OBJECT, obj, item->as.object);
                 } else if (item->type == VAL_ENUM && item->as.enumval) {
@@ -571,7 +588,12 @@ FigValue fig_value_copy(FigValue v) {
         fig_future_ref(v.as.future);
         return v;
     }
-    if (v.type != VAL_LIST && v.type != VAL_OBJECT) {
+    if (v.type == VAL_LIST) {
+        /* Lists are shared — bump ref_count */
+        v.as.list->ref_count++;
+        return v;
+    }
+    if (v.type != VAL_OBJECT) {
         return v;
     }
 
@@ -658,11 +680,8 @@ FigValue fig_value_copy(FigValue v) {
             FigValue *item = &frame->as.obj.src->values[i];
             const char *key = frame->as.obj.src->keys[i];
             if (item->type == VAL_LIST) {
-                FigList *child = fig_list_new();
-                fig_object_set(frame->as.obj.dst, key, fig_list(child));
-                CopyFrame f; f.tag = CF_LIST;
-                f.as.list.src = item->as.list; f.as.list.dst = child; f.as.list.idx = 0;
-                COPY_PUSH(f);
+                item->as.list->ref_count++;
+                fig_object_set(frame->as.obj.dst, key, *item);
             } else if (item->type == VAL_OBJECT) {
                 FigObject *child = fig_object_new();
                 fig_object_set(frame->as.obj.dst, key, fig_object(child));

@@ -18,6 +18,7 @@
 #include "fcheck.h"
 #include "ferror.h"
 #include "fmem.h"
+#include "fregistry.h"
 #include <string.h>
 #include <stdlib.h>
 #include <libgen.h>
@@ -36,6 +37,7 @@ typedef struct {
     int in_function;
     int in_async;
     int is_module;       /* 1 = checking imported module (suppress top-level unused) */
+    int ignore_unused;   /* 1 = ## @ignore_unused docstring active */
     const char *current_fn;
     const char *current_struct;
     SymTable symbols;
@@ -105,7 +107,7 @@ static void sym_pop_scope(SymTable *st, CheckCtx *ctx) {
     if (!s) return;
 
     /* In module context, skip unused checks for top-level (global) scope */
-    int skip_unused = (ctx->is_module && s->parent == NULL);
+    int skip_unused = ctx->ignore_unused || (ctx->is_module && s->parent == NULL);
 
     /* Check for unused symbols */
     for (SymEntry *e = s->entries; e; e = e->next) {
@@ -812,12 +814,6 @@ static const ModFnSignature mod_fn_sigs[] = {
 /* ================================================================
 **  Module Properties
 ** ================================================================ */
-
-typedef struct {
-    const char *module;
-    const char *name;
-    FigType type;
-} ModProperty;
 
 static const ModProperty mod_properties[] = {
     { "math", "PI",        TYPE_FLOAT },
@@ -1818,6 +1814,20 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
 
                     return sig->return_type;
                 }
+
+                /* Struct: init is the constructor, not accessible via dot */
+                if (e->kind == SYM_STRUCT) {
+                    const char *fn_name = node->as.method_call.name;
+                    if (fn_name && strcmp(fn_name, "init") == 0) {
+                        fig_error_report(ctx->source, ctx->filename,
+                            node->line, 0,
+                            "'init' is the constructor of '%s' and cannot "
+                            "be called directly; use '%s(...)' instead",
+                            obj_name, obj_name);
+                        ctx->errors++;
+                        return TYPE_UNKNOWN;
+                    }
+                }
             } else {
                 check_expr(node->as.method_call.object, ctx);
             }
@@ -1883,6 +1893,16 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
 
                 /* 3.7 / 12.2.3: struct field/method check */
                 if (e->kind == SYM_STRUCT && node->as.dot.name) {
+                    /* init is the constructor, not accessible via dot */
+                    if (strcmp(node->as.dot.name, "init") == 0) {
+                        fig_error_report(ctx->source, ctx->filename,
+                            node->line, 0,
+                            "'init' is the constructor of '%s' and cannot "
+                            "be accessed directly; use '%s(...)' instead",
+                            e->name, e->name);
+                        ctx->errors++;
+                        return TYPE_UNKNOWN;
+                    }
                     int found = 0;
                     for (int i = 0; i < e->field_count && !found; i++) {
                         if (e->field_names &&
@@ -2396,6 +2416,28 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 }
             }
 
+            /* Validate @type in docstring */
+            if (node->as.let.docstring) {
+                const char *r = strstr(node->as.let.docstring, "@type");
+                if (r) {
+                    const char *s = r + 5;
+                    while (*s == ' ') s++;
+                    char type_buf[32];
+                    int ti = 0;
+                    while (*s && *s != '\n' && *s != ' ' && ti < 31)
+                        type_buf[ti++] = *s++;
+                    type_buf[ti] = '\0';
+                    if (ti > 0 &&
+                        docstring_parse_type(type_buf) == (FigType)-1) {
+                        fig_warning_report(ctx->source, ctx->filename,
+                            node->line, 0,
+                            "docstring: unknown type '%s' for @type",
+                            type_buf);
+                        ctx->warnings++;
+                    }
+                }
+            }
+
             /* Infer type from initializer */
             FigType init_type = TYPE_UNKNOWN;
             if (node->as.let.init) {
@@ -2794,6 +2836,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
 
         case NODE_USE: {
             const char *mod_name = node->as.use_stmt.name;
+            if (!mod_name) break;
 
             /* Check duplicate import */
             SymEntry *existing = sym_lookup(&ctx->symbols, mod_name);
@@ -2810,6 +2853,39 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 int mod_errors = check_file_module(
                     mod_name, node->as.use_stmt.path,
                     ctx->filename, node->line, ctx);
+                if (mod_errors > 0) {
+                    ctx->errors++;
+                    break;
+                }
+            } else if (node->as.use_stmt.is_third_party) {
+                /* Third-party: resolve via registry, check like file module */
+                static FigRegistry checker_reg;
+                static int checker_reg_loaded = 0;
+                if (!checker_reg_loaded) {
+                    fig_registry_load(&checker_reg);
+                    checker_reg_loaded = 1;
+                }
+                FigRegEntry *re = fig_registry_find(&checker_reg,
+                                                    node->as.use_stmt.path);
+                if (!re) {
+                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                        "package '%s' not installed", node->as.use_stmt.path);
+                    ctx->errors++;
+                    break;
+                }
+                /* Build absolute path, strip .fig for checker_resolve_path */
+                char tp_full[PATH_MAX];
+                snprintf(tp_full, sizeof(tp_full), "%s/%s",
+                         re->path, re->main_file);
+                const char *tp_slash = strrchr(tp_full, '/');
+                char tp_base[PATH_MAX];
+                snprintf(tp_base, sizeof(tp_base), "%s",
+                         tp_slash ? tp_slash + 1 : tp_full);
+                size_t tp_blen = strlen(tp_base);
+                if (tp_blen > 4 && strcmp(tp_base + tp_blen - 4, ".fig") == 0)
+                    tp_base[tp_blen - 4] = '\0';
+                int mod_errors = check_file_module(
+                    mod_name, tp_base, tp_full, node->line, ctx);
                 if (mod_errors > 0) {
                     ctx->errors++;
                     break;
@@ -2924,14 +3000,23 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     fig_type_name(iter_t));
                 ctx->warnings++;
             }
-            /* 13.2: k,v for-in on list/string — only one var needed */
+            /* 13.2: k,v for-in on list/string — only one var needed
+             * Exception: enumerate() returns pairs, so two vars is correct */
             if (node->as.for_in_stmt.var_name2 &&
                 (iter_t == TYPE_LIST || iter_t == TYPE_STRING)) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
-                    "for-in with two variables on '%s'; "
-                    "use 'for x in ...' or wrap with enumerate()",
-                    fig_type_name(iter_t));
-                ctx->warnings++;
+                int is_enumerate = 0;
+                FigNode *it = node->as.for_in_stmt.iterable;
+                if (it && it->type == NODE_CALL && it->as.call.name &&
+                    strcmp(it->as.call.name, "enumerate") == 0)
+                    is_enumerate = 1;
+                if (!is_enumerate) {
+                    fig_warning_report(ctx->source, ctx->filename,
+                        node->line, 0,
+                        "for-in with two variables on '%s'; "
+                        "use 'for x in ...' or wrap with enumerate()",
+                        fig_type_name(iter_t));
+                    ctx->warnings++;
+                }
             }
             int prev = ctx->in_loop;
             ctx->in_loop = 1;
@@ -3207,6 +3292,7 @@ CheckResult fig_check_ex(FigNode *program, const char *source,
     ctx.in_function = 0;
     ctx.in_async = 1;  /* Top-level is implicit async context */
     ctx.is_module = !is_top_level;
+    ctx.ignore_unused = (source && strncmp(source, "## @ignore_unused", 17) == 0);
     ctx.current_fn = NULL;
     ctx.current_struct = NULL;
     ctx.symbols.current = NULL;
@@ -3214,6 +3300,14 @@ CheckResult fig_check_ex(FigNode *program, const char *source,
     /* Push global scope and register builtins */
     sym_push_scope(&ctx.symbols);
     register_builtins(&ctx.symbols);
+
+    /* __pkg_dir is a native variable — always available */
+    {
+        SymEntry *pd = sym_declare(&ctx.symbols, "__pkg_dir",
+                                   SYM_VAR, TYPE_STRING, 0);
+        pd->initialized = 1;
+        pd->used = 1;
+    }
 
     /* Check the program */
     check_node(program, &ctx);
@@ -3246,12 +3340,22 @@ CheckResult fig_check_module(FigNode *program, const char *source,
     ctx.in_function = 0;
     ctx.in_async = 1;
     ctx.is_module = 1;  /* Always suppress top-level unused warnings */
+    ctx.ignore_unused = (source && strncmp(source, "## @ignore_unused", 17) == 0);
     ctx.current_fn = NULL;
     ctx.current_struct = NULL;
     ctx.symbols.current = NULL;
 
     sym_push_scope(&ctx.symbols);
     register_builtins(&ctx.symbols);
+
+    /* __pkg_dir is a native variable — always available */
+    {
+        SymEntry *pd = sym_declare(&ctx.symbols, "__pkg_dir",
+                                   SYM_VAR, TYPE_STRING, 0);
+        pd->initialized = 1;
+        pd->used = 1;
+    }
+
     check_node(program, &ctx);
     sym_pop_scope(&ctx.symbols, &ctx);
     sym_free_all(&ctx.symbols);
@@ -3267,4 +3371,26 @@ CheckResult fig_check_module(FigNode *program, const char *source,
 int fig_check(FigNode *program, const char *source, const char *filename) {
     CheckResult result = fig_check_ex(program, source, filename);
     return result.errors;
+}
+
+/* ---- Accessor functions for LSP ---- */
+
+const FnSignature *fig_get_builtin_sigs(int *count) {
+    *count = BUILTIN_COUNT;
+    return builtin_sigs;
+}
+
+const char *const *fig_get_valid_modules(int *count) {
+    *count = MODULE_COUNT;
+    return valid_modules;
+}
+
+const ModFnSignature *fig_get_mod_fn_sigs(int *count) {
+    *count = MOD_FN_COUNT;
+    return mod_fn_sigs;
+}
+
+const ModProperty *fig_get_mod_properties(int *count) {
+    *count = MOD_PROP_COUNT;
+    return (const ModProperty *)mod_properties;
 }

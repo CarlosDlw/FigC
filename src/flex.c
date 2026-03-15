@@ -160,15 +160,22 @@ static FigToken lex_number(FigLexer *lex, const char *start) {
         }
     }
 
-    /* Scientific notation: e/E followed by optional +/- and digits */
+    /* Scientific notation: e/E followed by optional +/- and digits.
+    ** If the base has no decimal point and exponent is non-negative,
+    ** keep the token as integer (e.g. 1e9 = 1000000000). */
     if (peek(lex) == 'e' || peek(lex) == 'E') {
-        is_float = 1;
+        int had_dot = is_float;
+        int neg_exp = 0;
         advance(lex);  /* consume e/E */
         if (peek(lex) == '+' || peek(lex) == '-') {
+            if (peek(lex) == '-') neg_exp = 1;
             advance(lex);
         }
         while (!is_at_end(lex) && isdigit(peek(lex))) {
             advance(lex);
+        }
+        if (had_dot || neg_exp) {
+            is_float = 1;
         }
     }
 
@@ -182,6 +189,13 @@ static FigToken lex_number(FigLexer *lex, const char *start) {
         errno = 0;
         if (is_float) {
             strtod(buf, NULL);
+        } else if (strchr(buf, 'e') || strchr(buf, 'E')) {
+            /* Integer with scientific notation (e.g. 1e9): compute via
+            ** strtod and check that result fits in int64 range. */
+            double d = strtod(buf, NULL);
+            if (d > (double)LLONG_MAX || d < (double)LLONG_MIN) {
+                errno = ERANGE;
+            }
         } else {
             strtoll(buf, NULL, 10);
         }

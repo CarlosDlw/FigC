@@ -1,0 +1,214 @@
+## 0007 — Testes extensivos de while e do-while
+
+## ===== 1. while básico — contagem crescente =====
+let i = 0
+let result = ""
+while (i < 5) {
+    result = result + i
+    i++
+}
+print(result)
+# 01234
+
+## ===== 2. while com condição falsa — nunca executa =====
+while (false == true) {
+    print("ERRO: nunca deveria executar")
+}
+print("while-false-ok")
+# while-false-ok
+
+## ===== 3. while com contagem decrescente =====
+let j = 5
+let down = ""
+while (j > 0) {
+    j--
+    down = down + j
+}
+print(down)
+# 43210
+
+## ===== 4. while aninhado =====
+let a = 0
+let total = 0
+while (a < 3) {
+    let b = 0
+    while (b < 3) {
+        total++
+        b++
+    }
+    a++
+}
+print(total)
+# 9
+
+## ===== 5. while com escopo — variável interna não vaza =====
+let y = 3
+while (y > 0) {
+    let inner = y * 10
+    print(inner)
+    y--
+}
+print(y)
+# 30
+# 20
+# 10
+# 0
+
+## ===== 6. while modifica variável externa =====
+let counter = 0
+while (counter < 5) {
+    counter = counter + 1
+}
+print(counter)
+# 5
+
+## ===== 7. while com expressão complexa =====
+let m = 1
+let n = 100
+while (m < 10 && n > 50) {
+    m = m * 2
+    n = n - 20
+}
+print(m)
+print(n)
+# 16
+# 20
+
+## ===== 8. while com lista =====
+let nums = [10, 20, 30, 40, 50]
+let idx = 0
+let sum = 0
+while (idx < 5) {
+    sum = sum + nums[idx]
+    idx++
+}
+print(sum)
+# 150
+
+## ===== 9. do-while básico =====
+let d = 0
+let dr = ""
+do {
+    dr = dr + d
+    d++
+} while (d < 5)
+print(dr)
+# 01234
+
+## ===== 10. do-while executa pelo menos uma vez =====
+let flag = false
+let count = 0
+do {
+    count++
+} while (flag)
+print(count)
+# 1
+
+## ===== 11. do-while com condição numérica =====
+let v = 10
+do {
+    v = v - 3
+} while (v > 0)
+print(v)
+# -2
+
+## ===== 12. do-while aninhado =====
+let outer = 0
+let acc = 0
+do {
+    let inner = 0
+    do {
+        acc = acc + 1
+        inner++
+    } while (inner < 2)
+    outer++
+} while (outer < 3)
+print(acc)
+# 6
+
+## ===== 13. do-while com escopo =====
+let s = "inicio"
+do {
+    let s = "dentro"
+    print(s)
+} while (false == true)
+print(s)
+# dentro
+# inicio
+
+## ===== 14. while + if dentro =====
+let k = 0
+while (k < 10) {
+    if (k % 2 == 0) {
+        print(k)
+    }
+    k++
+}
+# 0
+# 2
+# 4
+# 6
+# 8
+
+## ===== 15. if dentro de do-while =====
+let p = 1
+let pares = ""
+do {
+    if (p % 2 == 0) {
+        pares = pares + p + " "
+    }
+    p++
+} while (p <= 10)
+print(pares)
+# 2 4 6 8 10 
+
+## ===== 16. while com ternário =====
+let t = 0
+let labels = ""
+while (t < 5) {
+    labels = labels + (t % 2 == 0 ? "P" : "I")
+    t++
+}
+print(labels)
+# PIPIP
+
+## ===== 17. while modifica objeto =====
+let obj = {count: 0}
+while (obj.count < 3) {
+    obj.count = obj.count + 1
+}
+print(obj.count)
+# 3
+
+## ===== 18. while com múltiplas condições =====
+let c1 = 0
+let c2 = 10
+while (c1 < 5 && c2 > 5) {
+    c1++
+    c2--
+}
+print(c1, c2)
+# 5	5
+
+## ===== 19. while com zero iterações (condição falsa imediata) =====
+let iterations = 0
+while (0) {
+    iterations++
+}
+print(iterations)
+# 0
+
+## ===== 20. do-while truthy/falsy =====
+let dcount = 0
+do {
+    dcount++
+} while (null)
+print(dcount)
+# 1
+
+let dcount2 = 0
+do {
+    dcount2++
+} while ("")
+print(dcount2)
+# 1

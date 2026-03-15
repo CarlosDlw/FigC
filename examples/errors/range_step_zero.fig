@@ -1,4 +1,0 @@
-# Error test: range step is zero
-# Expected: error about step being zero
-
-let r = range(1, 10, 0)

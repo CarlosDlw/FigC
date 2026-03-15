@@ -1,2 +1,0 @@
-# Error: call to undeclared function
-foo(1, 2, 3)

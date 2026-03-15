@@ -140,7 +140,7 @@ static FigValue arr_push(FigValue *args, int argc,
         return fig_null();
     }
     fig_list_push(args[0].as.list, fig_value_copy(args[1]));
-    return fig_value_copy(args[0]);
+    return fig_null();
 }
 
 /* arrays.pop(list) → value */
@@ -177,7 +177,7 @@ static FigValue arr_unshift(FigValue *args, int argc,
     }
     list->items[0] = fig_value_copy(args[1]);
     list->count++;
-    return fig_value_copy(args[0]);
+    return fig_null();
 }
 
 /* arrays.shift(list) → value */
@@ -222,7 +222,7 @@ static FigValue arr_insert(FigValue *args, int argc,
     }
     list->items[idx] = fig_value_copy(args[2]);
     list->count++;
-    return fig_value_copy(args[0]);
+    return fig_null();
 }
 
 /* arrays.remove(list, index) → value */
@@ -261,7 +261,7 @@ static FigValue arr_clear(FigValue *args, int argc,
         fig_value_free(&list->items[i]);
     }
     list->count = 0;
-    return fig_value_copy(args[0]);
+    return fig_null();
 }
 
 /* ==== Search ==== */
@@ -563,7 +563,7 @@ static FigValue arr_sort(FigValue *args, int argc,
         return fig_null();
     }
     FigList *list = args[0].as.list;
-    if (list->count <= 1) return fig_value_copy(args[0]);
+    if (list->count <= 1) return fig_null();
 
     if (argc >= 2 && args[1].type == VAL_FUNCTION) {
         sort_comparator = args[1].as.function;
@@ -574,7 +574,7 @@ static FigValue arr_sort(FigValue *args, int argc,
     } else {
         qsort(list->items, list->count, sizeof(FigValue), compare_default);
     }
-    return fig_value_copy(args[0]);
+    return fig_null();
 }
 
 /* arrays.reverse(list) → list */
@@ -591,7 +591,7 @@ static FigValue arr_reverse(FigValue *args, int argc,
         list->items[i] = list->items[j];
         list->items[j] = tmp;
     }
-    return fig_value_copy(args[0]);
+    return fig_null();
 }
 
 /* ==== Slicing and Combining ==== */
@@ -787,20 +787,24 @@ static FigValue arr_unique(FigValue *args, int argc,
         return fig_null();
     }
     FigList *list = args[0].as.list;
-    FigList *result = fig_list_new();
+    int write = 0;
     for (int i = 0; i < list->count; i++) {
         int found = 0;
-        for (int j = 0; j < result->count; j++) {
-            if (fig_values_equal(&list->items[i], &result->items[j])) {
+        for (int j = 0; j < write; j++) {
+            if (fig_values_equal(&list->items[i], &list->items[j])) {
                 found = 1;
                 break;
             }
         }
-        if (!found) {
-            fig_list_push(result, fig_value_copy(list->items[i]));
+        if (found) {
+            fig_value_free(&list->items[i]);
+        } else {
+            if (write != i) list->items[write] = list->items[i];
+            write++;
         }
     }
-    return fig_list(result);
+    list->count = write;
+    return fig_null();
 }
 
 /* arrays.diff(list1, list2) → list */

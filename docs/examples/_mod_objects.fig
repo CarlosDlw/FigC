@@ -1,0 +1,127 @@
+use objects
+
+# =============================================================
+# Módulo Objects — Exemplo abrangente (37 funções)
+# =============================================================
+
+let person = { name: "Carlos", age: 30, city: "SP" }
+
+# === Acesso e Inspeção ===
+print("=== Acesso e Inspeção ===")
+print("keys:", objects.keys(person))
+print("values:", objects.values(person))
+print("entries:", objects.entries(person))
+print("len:", objects.len(person))
+print("has name:", objects.has(person, "name"))
+print("has email:", objects.has(person, "email"))
+print("get age:", objects.get(person, "age"))
+print("get email:", objects.get(person, "email"))
+print("get email default:", objects.get(person, "email", "n/a"))
+print("isEmpty {}:", objects.isEmpty({}))
+print("isEmpty person:", objects.isEmpty(person))
+
+# === Adição e Remoção ===
+print("\n=== Adição e Remoção ===")
+let p2 = objects.set(person, "email", "carlos@test.com")
+print("set email:", p2)
+let p3 = objects.remove(person, "city")
+print("remove city:", p3)
+print("clear:", objects.clear(person))
+
+# === Transformação ===
+print("\n=== Transformação ===")
+let a = { x: 1, y: 2 }
+let b = { y: 3, z: 4 }
+print("merge:", objects.merge(a, b))
+
+let full = { a: 1, b: 2, c: 3, d: 4 }
+print("pick [a,c]:", objects.pick(full, ["a", "c"]))
+print("omit [b,d]:", objects.omit(full, ["b", "d"]))
+
+let nums = { a: 1, b: 2, c: 3 }
+let mapped = objects.map(nums, fn(_, v) { return v * 10 })
+print("map *10:", mapped)
+
+let filtered = objects.filter(nums, fn(_, v) { return v > 1 })
+print("filter >1:", filtered)
+
+print("forEach:")
+objects.forEach(nums, fn(k, v) {
+    print("  ", k, "=", v)
+})
+
+let total = objects.reduce(nums, fn(acc, _, v) { return acc + v }, 0)
+print("reduce sum:", total)
+
+let config = { name: "fig", ver: "1" }
+let prefixed = objects.mapKeys(config, fn(k) { return "app_" + k })
+print("mapKeys:", prefixed)
+
+# === Conversão ===
+print("\n=== Conversão ===")
+let pairs = [["x", 10], ["y", 20]]
+print("fromEntries:", objects.fromEntries(pairs))
+print("toList:", objects.toList(nums))
+print("toString:", objects.toString(nums))
+
+# === Comparação e Teste ===
+print("\n=== Comparação e Teste ===")
+let o1 = { x: 1, y: 2 }
+let o2 = { x: 1, y: 2 }
+let o3 = { x: 1, y: 9 }
+print("equals o1 o2:", objects.equals(o1, o2))
+print("equals o1 o3:", objects.equals(o1, o3))
+print("contains 2:", objects.contains(nums, 2))
+print("contains 9:", objects.contains(nums, 9))
+print("isObject {}:", objects.isObject({}))
+print("isObject []:", objects.isObject([]))
+print("isObject 42:", objects.isObject(42))
+
+# === Cópia ===
+print("\n=== Cópia ===")
+let orig = { a: 1, b: { nested: true } }
+let shallow = objects.copy(orig)
+print("copy:", shallow)
+let deep = objects.deepCopy(orig)
+print("deepCopy:", deep)
+
+# === Iteração Avançada ===
+print("\n=== Iteração Avançada ===")
+let scores = { alice: 90, bob: 45, carol: 80 }
+print("find >85:", objects.find(scores, fn(_, v) { return v > 85 }))
+print("find >100:", objects.find(scores, fn(_, v) { return v > 100 }))
+print("every >0:", objects.every(scores, fn(_, v) { return v > 0 }))
+print("every >50:", objects.every(scores, fn(_, v) { return v > 50 }))
+print("some >80:", objects.some(scores, fn(_, v) { return v > 80 }))
+print("some >100:", objects.some(scores, fn(_, v) { return v > 100 }))
+print("count >50:", objects.count(scores, fn(_, v) { return v > 50 }))
+
+# === Utilitários ===
+print("\n=== Utilitários ===")
+let frozen = objects.freeze(nums)
+print("freeze:", frozen)
+
+let t1 = { a: 1 }
+let t2 = { b: 2 }
+let t3 = { a: 99, c: 3 }
+print("assign:", objects.assign(t1, t2, t3))
+
+let opts = { name: "fig" }
+let defs = { name: "?", version: 1, debug: false }
+print("defaults:", objects.defaults(opts, defs))
+
+let inv = { a: "x", b: "y" }
+print("invert:", objects.invert(inv))
+
+let items = [1, 2, 3, 4, 5, 6]
+let grouped = objects.groupBy(items, fn(v) {
+    if (v % 2 == 0) { return "even" }
+    return "odd"
+})
+print("groupBy:", grouped)
+
+let k = ["a", "b", "c"]
+let v = [1, 2, 3]
+print("zip:", objects.zip(k, v))
+
+print("\n--- Todas as 37 funções testadas! ---")

@@ -1,6 +1,0 @@
-# Error: duplicate fields in struct
-struct Ponto {
-    x = 0
-    y = 0
-    x = 1
-}

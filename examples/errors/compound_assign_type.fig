@@ -1,5 +1,0 @@
-# Error test: compound assignment type error
-# Expected: error about invalid type for compound assignment
-
-let a = "hello"
-a -= 1

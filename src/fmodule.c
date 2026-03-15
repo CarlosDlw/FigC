@@ -27,9 +27,11 @@
 #include "fcheck.h"
 #include "fvm.h"
 #include "fmem.h"
+#include "fregistry.h"
 
 #include <libgen.h>
 #include <limits.h>
+#include <unistd.h>
 
 typedef FigValue (*FigModuleInit)(FigState *state);
 
@@ -95,6 +97,10 @@ typedef struct {
 static FigModuleCache module_cache[FIG_MAX_MODULES];
 static int module_cache_count = 0;
 
+/* Cached registry for third-party lookups (loaded once) */
+static FigRegistry cached_registry;
+static int registry_loaded = 0;
+
 static FigModuleCache *cache_find(const char *canonical) {
     for (int i = 0; i < module_cache_count; i++) {
         if (strcmp(module_cache[i].canonical_path, canonical) == 0)
@@ -124,6 +130,12 @@ void fig_module_cache_free(void) {
             fig_free(module_cache[i].source);
     }
     module_cache_count = 0;
+
+    /* Free cached registry */
+    if (registry_loaded) {
+        fig_registry_free(&cached_registry);
+        registry_loaded = 0;
+    }
 }
 
 /* ================================================================
@@ -252,6 +264,61 @@ FigValue fig_module_load_file(const char *rel_path, const char *importer_file,
     FigState mod_state;
     fig_state_init(&mod_state);
 
+    /* Inject __pkg_dir for modules */
+    {
+        int injected = 0;
+        const char *home = getenv("HOME");
+        if (home) {
+            char libs_prefix[PATH_MAX];
+            snprintf(libs_prefix, sizeof(libs_prefix), "%s/.fig/libs/", home);
+            size_t plen = strlen(libs_prefix);
+            if (strncmp(canonical, libs_prefix, plen) == 0) {
+                /* Extract package root: libs_prefix + author/name/ */
+                const char *rest = canonical + plen;
+                const char *s1 = strchr(rest, '/');
+                const char *s2 = s1 ? strchr(s1 + 1, '/') : NULL;
+                if (s2) {
+                    char pkg_root[PATH_MAX];
+                    size_t rlen = (size_t)(s2 - rest);
+                    size_t total = plen + rlen;
+                    if (total < sizeof(pkg_root)) {
+                        memcpy(pkg_root, libs_prefix, plen);
+                        memcpy(pkg_root + plen, rest, rlen);
+                        pkg_root[total] = '\0';
+                        fig_state_declare(&mod_state, "__pkg_dir",
+                                          fig_string(pkg_root));
+                        injected = 1;
+                    }
+                }
+            }
+        }
+        /* Fallback: search upward for fig.toml */
+        if (!injected) {
+            char tmp[PATH_MAX];
+            snprintf(tmp, sizeof(tmp), "%s", canonical);
+            char *dir = dirname(tmp);
+            char search[PATH_MAX - 16];
+            snprintf(search, sizeof(search), "%s", dir);
+            while (1) {
+                char toml[PATH_MAX];
+                snprintf(toml, sizeof(toml), "%s/fig.toml", search);
+                if (access(toml, F_OK) == 0) {
+                    fig_state_declare(&mod_state, "__pkg_dir",
+                                      fig_string(search));
+                    injected = 1;
+                    break;
+                }
+                char *sl = strrchr(search, '/');
+                if (!sl) break;
+                *sl = '\0';
+            }
+            if (!injected) {
+                fig_state_declare(&mod_state, "__pkg_dir",
+                                  fig_string(dir));
+            }
+        }
+    }
+
     int result = fig_execute(program, &mod_state, source, canonical);
     if (result != 0) {
         fig_state_free(&mod_state);
@@ -276,4 +343,41 @@ FigValue fig_module_load_file(const char *rel_path, const char *importer_file,
     fig_state_free(&mod_state);
 
     return fig_value_copy(mod_val);
+}
+
+/* ================================================================
+**  Load a third-party package
+** ================================================================ */
+
+FigValue fig_module_load_third_party(const char *pkg_key, FigState *state) {
+    /* Load registry once */
+    if (!registry_loaded) {
+        fig_registry_load(&cached_registry);
+        registry_loaded = 1;
+    }
+
+    /* Find package in registry */
+    FigRegEntry *entry = fig_registry_find(&cached_registry, pkg_key);
+    if (!entry) {
+        fprintf(stderr, "\n  \033[1;31merror\033[0m: package '%s' not installed\n"
+                "  run: fig install %s\n\n", pkg_key, pkg_key);
+        state->had_error = 1;
+        return fig_null();
+    }
+
+    /* Build absolute path: entry->path / entry->main_file (already has .fig) */
+    char full[PATH_MAX];
+    snprintf(full, sizeof(full), "%s/%s", entry->path, entry->main_file);
+
+    /* Extract basename without .fig for rel_path.
+    ** resolve_module_path does: dirname(importer) + "/" + rel_path + ".fig"
+    ** So passing basename as rel_path and full as importer yields the right path. */
+    const char *last_slash = strrchr(full, '/');
+    char base[PATH_MAX];
+    snprintf(base, sizeof(base), "%s", last_slash ? last_slash + 1 : full);
+    size_t blen = strlen(base);
+    if (blen > 4 && strcmp(base + blen - 4, ".fig") == 0)
+        base[blen - 4] = '\0';
+
+    return fig_module_load_file(base, full, state);
 }

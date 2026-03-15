@@ -111,11 +111,6 @@ static void emit_style(void) {
     fputc('m', stdout);
 }
 
-/* Reset ANSI after a write if style is active. */
-static void emit_reset_if_styled(void) {
-    if (s_fg || s_bg || s_bold || s_underline || s_invert)
-        fputs("\033[0m", stdout);
-}
 
 /* Get a style/color attribute code for term.style(). Returns ANSI code string fragment.
    Writes into buf (at least 16 bytes). Returns 1 on success. */
@@ -432,7 +427,6 @@ static FigValue tm_write(FigValue *args, int argc,
     if (argc < 1 || args[0].type != VAL_STRING) return fig_null();
     emit_style();
     fputs(args[0].as.string, stdout);
-    emit_reset_if_styled();
     return fig_null();
 }
 
@@ -442,7 +436,6 @@ static FigValue tm_writeln(FigValue *args, int argc,
     if (argc < 1 || args[0].type != VAL_STRING) return fig_null();
     emit_style();
     fputs(args[0].as.string, stdout);
-    emit_reset_if_styled();
     fputc('\n', stdout);
     return fig_null();
 }
@@ -450,24 +443,27 @@ static FigValue tm_writeln(FigValue *args, int argc,
 static FigValue tm_writeAt(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 3 || args[0].type != VAL_INT || args[1].type != VAL_INT
-        || args[2].type != VAL_STRING)
+    if (argc < 3 || args[2].type != VAL_STRING)
         return fig_null();
-    int row = (int)args[0].as.integer;
-    int col = (int)args[1].as.integer;
-    printf("\033[s");               /* save cursor */
-    printf("\033[%d;%dH", row, col);
+    int x, y;
+    if (args[0].type == VAL_INT) x = (int)args[0].as.integer;
+    else if (args[0].type == VAL_FLOAT) x = (int)args[0].as.number;
+    else return fig_null();
+    if (args[1].type == VAL_INT) y = (int)args[1].as.integer;
+    else if (args[1].type == VAL_FLOAT) y = (int)args[1].as.number;
+    else return fig_null();
+    printf("\033[%d;%dH", y, x);
     emit_style();
     fputs(args[2].as.string, stdout);
-    emit_reset_if_styled();
-    printf("\033[u");               /* restore cursor */
     return fig_null();
 }
 
 static FigValue tm_flush(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)args; (void)argc; (void)state; (void)udata;
+    fputs("\033[?2026l", stdout);  /* end synchronized output */
     fflush(stdout);
+    fputs("\033[?2026h", stdout);  /* begin next frame */
     return fig_null();
 }
 
@@ -841,14 +837,20 @@ static FigValue tm_scrollDown(FigValue *args, int argc,
 static FigValue tm_enterAltScreen(FigValue *args, int argc,
                                    struct FigState *state, void *udata) {
     (void)args; (void)argc; (void)state; (void)udata;
+    tm_startRaw(NULL, 0, NULL, NULL);
     fputs("\033[?1049h", stdout);
+    fputs("\033[?2026h", stdout);  /* begin synchronized output */
+    fflush(stdout);
     return fig_null();
 }
 
 static FigValue tm_exitAltScreen(FigValue *args, int argc,
                                   struct FigState *state, void *udata) {
     (void)args; (void)argc; (void)state; (void)udata;
+    fputs("\033[?2026l", stdout);  /* end synchronized output */
     fputs("\033[?1049l", stdout);
+    fflush(stdout);
+    tm_stopRaw(NULL, 0, NULL, NULL);
     return fig_null();
 }
 

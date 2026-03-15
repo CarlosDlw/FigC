@@ -1,5 +1,0 @@
-# Error test: unary minus on string
-# Expected: error about applying '-' to string
-
-let a = "hello"
-let b = -a

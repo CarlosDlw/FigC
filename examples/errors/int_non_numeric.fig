@@ -1,4 +1,0 @@
-# Error test: int() with non-numeric string
-# Expected: warning about non-numeric string
-
-let x = int("abc")

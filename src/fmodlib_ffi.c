@@ -138,7 +138,27 @@ static void *unwrap_pointer(FigValue v) {
 
 /* ================================================================
 ** ffi.open(path) → ptr | null
+**   Tries dlopen(path) first. If it fails and the path has no
+**   recognized shared-lib extension, retries with the platform
+**   extension appended (.so on Linux, .dylib on macOS, .dll on Windows).
 ** ================================================================ */
+
+static int has_shared_lib_ext(const char *path) {
+    size_t len = strlen(path);
+    if (len >= 3 && strcmp(path + len - 3, ".so") == 0) return 1;
+    if (len >= 6 && strcmp(path + len - 6, ".dylib") == 0) return 1;
+    if (len >= 4 && strcmp(path + len - 4, ".dll") == 0) return 1;
+    return 0;
+}
+
+#if defined(__APPLE__)
+  #define FIG_SHARED_EXT ".dylib"
+#elif defined(_WIN32)
+  #define FIG_SHARED_EXT ".dll"
+#else
+  #define FIG_SHARED_EXT ".so"
+#endif
+
 static FigValue ffi_open(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
@@ -146,7 +166,17 @@ static FigValue ffi_open(FigValue *args, int argc,
         fig_runtime_error(state, 0, "ffi.open(path) expects a string");
         return fig_null();
     }
-    void *handle = dlopen(args[0].as.string, RTLD_LAZY);
+
+    const char *path = args[0].as.string;
+    void *handle = dlopen(path, RTLD_LAZY);
+
+    /* If dlopen failed and path has no shared-lib extension, retry with one */
+    if (!handle && !has_shared_lib_ext(path)) {
+        char buf[4096];
+        snprintf(buf, sizeof(buf), "%s%s", path, FIG_SHARED_EXT);
+        handle = dlopen(buf, RTLD_LAZY);
+    }
+
     if (!handle) return fig_null();
 
     FfiData *d = ffi_data_new(FFI_TAG_LIB);

@@ -27,13 +27,16 @@ static void parser_advance(FigParser *p) {
     for (;;) {
         p->current = fig_lexer_next(&p->lexer);
         if (p->current.type != TK_ERROR) break;
-        p->had_error = 1;
-        snprintf(p->error_msg, sizeof(p->error_msg),
-                 "line %d: %.*s", p->current.line,
-                 p->current.length, p->current.start);
-        fig_error_report(p->source, p->filename,
-                         p->current.line, p->current.col,
-                         "%.*s", p->current.length, p->current.start);
+        if (!p->panic_mode) {
+            p->panic_mode = 1;
+            p->had_error = 1;
+            snprintf(p->error_msg, sizeof(p->error_msg),
+                     "line %d: %.*s", p->current.line,
+                     p->current.length, p->current.start);
+            fig_error_report(p->source, p->filename,
+                             p->current.line, p->current.col,
+                             "%.*s", p->current.length, p->current.start);
+        }
         return;
     }
 }
@@ -82,11 +85,36 @@ static void expect(FigParser *p, FigTokenType type, const char *msg) {
         parser_advance(p);
         return;
     }
-    p->had_error = 1;
-    snprintf(p->error_msg, sizeof(p->error_msg),
-             "line %d: %s", p->current.line, msg);
-    fig_error_report(p->source, p->filename,
-                     p->current.line, p->current.col, "%s", msg);
+    if (!p->panic_mode) {
+        p->panic_mode = 1;
+        p->had_error = 1;
+        snprintf(p->error_msg, sizeof(p->error_msg),
+                 "line %d: %s", p->current.line, msg);
+        fig_error_report(p->source, p->filename,
+                         p->current.line, p->current.col, "%s", msg);
+    }
+}
+
+/* Synchronize after a parse error: skip tokens until we reach a
+   statement boundary so parsing can continue. Clears panic_mode. */
+static void synchronize(FigParser *p) {
+    p->panic_mode = 0;
+    /* Always advance once to skip past the problematic token,
+       ensuring forward progress and avoiding infinite loops. */
+    parser_advance(p);
+    while (!check(p, TK_EOF)) {
+        if (p->previous.type == TK_NEWLINE) return;
+        if (p->previous.type == TK_RBRACE) return;
+        switch (p->current.type) {
+            case TK_LET: case TK_FN: case TK_IF: case TK_WHILE:
+            case TK_FOR: case TK_RETURN: case TK_STRUCT: case TK_ENUM:
+            case TK_USE: case TK_MATCH: case TK_ASYNC: case TK_TRY:
+                return;
+            default:
+                break;
+        }
+        parser_advance(p);
+    }
 }
 
 /* --- Expression parsing (precedence climbing) --- */
@@ -170,8 +198,14 @@ static FigNode *parse_block(FigParser *p) {
     n->as.block.count = 0;
 
     skip_newlines(p);
-    while (!check(p, TK_RBRACE) && !check(p, TK_EOF) && !p->had_error) {
+    while (!check(p, TK_RBRACE) && !check(p, TK_EOF)) {
         FigNode *stmt = parse_statement(p);
+        if (p->panic_mode) {
+            synchronize(p);
+            fig_node_free(stmt);
+            skip_newlines(p);
+            continue;
+        }
         if (n->as.block.count >= capacity) {
             capacity *= 2;
             n->as.block.stmts = fig_realloc(n->as.block.stmts,
@@ -218,7 +252,7 @@ static FigNode *parse_if(FigParser *p) {
     FigNode *else_block = NULL;
 
     skip_newlines(p);
-    while (check(p, TK_ELIF) && !p->had_error) {
+    while (check(p, TK_ELIF) && !p->panic_mode) {
         parser_advance(p);  /* consume 'elif' */
         expect(p, TK_LPAREN, "expected '(' after 'elif'");
         FigNode *ec = parse_expression(p);
@@ -238,7 +272,7 @@ static FigNode *parse_if(FigParser *p) {
         skip_newlines(p);
     }
 
-    if (check(p, TK_ELSE) && !p->had_error) {
+    if (check(p, TK_ELSE) && !p->panic_mode) {
         parser_advance(p);  /* consume 'else' */
         skip_newlines(p);
         /* 17.2.1: detect 'else if' instead of 'elif' */
@@ -266,7 +300,7 @@ static FigNode *parse_if(FigParser *p) {
 }
 
 static FigNode *parse_primary(FigParser *p) {
-    if (p->had_error) return new_node(NODE_NULL_LIT, p->current.line);
+    if (p->panic_mode) return new_node(NODE_NULL_LIT, p->current.line);
 
     p->depth++;
     if (p->depth > FIG_MAX_DEPTH) {
@@ -284,7 +318,11 @@ static FigNode *parse_primary(FigParser *p) {
         FigNode *n = new_node(NODE_INT_LIT, p->previous.line);
         char *txt = fig_token_text(&p->previous);
         errno = 0;
-        n->as.int_val = strtoll(txt, NULL, 10);
+        if (strchr(txt, 'e') || strchr(txt, 'E')) {
+            n->as.int_val = (long long)strtod(txt, NULL);
+        } else {
+            n->as.int_val = strtoll(txt, NULL, 10);
+        }
         if (errno == ERANGE) {
             p->had_error = 1;
             snprintf(p->error_msg, sizeof(p->error_msg),
@@ -354,6 +392,7 @@ static FigNode *parse_primary(FigParser *p) {
                 sub.source = p->source;
                 sub.filename = p->filename;
                 sub.had_error = 0;
+                sub.panic_mode = 0;
                 sub.depth = 0;
                 sub.error_msg[0] = '\0';
                 sub.pending_doc = NULL;
@@ -691,6 +730,7 @@ static FigNode *parse_primary(FigParser *p) {
         return n;
     }
 
+    p->panic_mode = 1;
     p->had_error = 1;
     snprintf(p->error_msg, sizeof(p->error_msg),
              "line %d: unexpected token", p->current.line);
@@ -1153,6 +1193,10 @@ static FigNode *parse_let(FigParser *p) {
         return n;
     }
 
+    char *doc = p->pending_doc;
+    p->pending_doc = NULL;
+    p->pending_doc_len = 0;
+
     expect(p, TK_IDENT, "expected variable name after 'let'");
     char *name = fig_token_text(&p->previous);
 
@@ -1164,6 +1208,7 @@ static FigNode *parse_let(FigParser *p) {
     FigNode *n = new_node(NODE_LET, line);
     n->as.let.name = name;
     n->as.let.init = init;
+    n->as.let.docstring = doc;
     return n;
 }
 
@@ -1301,6 +1346,14 @@ static FigNode *parse_match(FigParser *p) {
         skip_newlines(p);
         if (check(p, TK_RBRACE)) break;
 
+        /* Recover from errors inside match arms — without this check
+           the loop can spin forever on an unconsumed token. */
+        if (p->panic_mode) {
+            synchronize(p);
+            skip_newlines(p);
+            continue;
+        }
+
         if (arm_count >= capacity) {
             capacity *= 2;
             arms = fig_realloc(arms, sizeof(*arms) * capacity);
@@ -1343,6 +1396,11 @@ static FigNode *parse_match(FigParser *p) {
         }
 
         expect(p, TK_ARROW, "expected '=>' after match pattern");
+        if (p->panic_mode) {
+            synchronize(p);
+            skip_newlines(p);
+            continue;
+        }
         skip_newlines(p);
 
         /* Body: block { ... } or inline expression */
@@ -1388,9 +1446,6 @@ static FigNode *parse_struct(FigParser *p) {
 
     skip_newlines(p);
     while (!check(p, TK_RBRACE) && !check(p, TK_EOF)) {
-        skip_newlines(p);
-        if (check(p, TK_RBRACE)) break;
-
         if (match(p, TK_FN)) {
             /* Method: fn name(params) { body } */
             int mline = p->previous.line;
@@ -1504,29 +1559,48 @@ static FigNode *parse_use(FigParser *p) {
     int line = p->previous.line;
 
     if (match(p, TK_STRING)) {
-        /* File module: use "./path" */
         char *raw_path = fig_token_text(&p->previous);
 
-        /* Validate prefix: must start with ./ or ../ */
-        if (!(raw_path[0] == '.' && (raw_path[1] == '/' ||
-              (raw_path[1] == '.' && raw_path[2] == '/')))) {
+        /* Check prefix: ./ or ../ → file module, otherwise → third-party */
+        int is_local = (raw_path[0] == '.' && (raw_path[1] == '/' ||
+                       (raw_path[1] == '.' && raw_path[2] == '/')));
+
+        if (is_local) {
+            /* File module: use "./path" */
+            const char *base = raw_path;
+            const char *slash = strrchr(raw_path, '/');
+            if (slash) base = slash + 1;
+            char *name = fig_strdup(base);
+
+            FigNode *n = new_node(NODE_USE, line);
+            n->as.use_stmt.name = name;
+            n->as.use_stmt.path = raw_path;
+            n->as.use_stmt.is_file = 1;
+            n->as.use_stmt.is_third_party = 0;
+            return n;
+        }
+
+        /* Third-party: use "author/package" */
+        const char *slash = strchr(raw_path, '/');
+        if (!slash || slash == raw_path || slash[1] == '\0') {
             p->had_error = 1;
             fig_error_report(p->source, p->filename, line, 0,
-                "file import path must start with './' or '../'");
+                "third-party import must be \"author/package\"");
             fig_free(raw_path);
             return new_node(NODE_USE, line);
         }
 
-        /* Extract basename for namespace name */
-        const char *base = raw_path;
-        const char *slash = strrchr(raw_path, '/');
-        if (slash) base = slash + 1;
-        char *name = fig_strdup(base);
+        /* name = part after '/', with '-' → '_' */
+        char *name = fig_strdup(slash + 1);
+        for (char *c = name; *c; c++) {
+            if (*c == '-') *c = '_';
+        }
 
         FigNode *n = new_node(NODE_USE, line);
         n->as.use_stmt.name = name;
         n->as.use_stmt.path = raw_path;
-        n->as.use_stmt.is_file = 1;
+        n->as.use_stmt.is_file = 0;
+        n->as.use_stmt.is_third_party = 1;
         return n;
     }
 
@@ -1537,6 +1611,7 @@ static FigNode *parse_use(FigParser *p) {
     n->as.use_stmt.name = name;
     n->as.use_stmt.path = NULL;
     n->as.use_stmt.is_file = 0;
+    n->as.use_stmt.is_third_party = 0;
     return n;
 }
 
@@ -1837,6 +1912,7 @@ FigNode *fig_parse(const char *source, const char *filename, FigParser *parser) 
     parser->source = source;
     parser->filename = filename;
     parser->had_error = 0;
+    parser->panic_mode = 0;
     parser->depth = 0;
     parser->error_msg[0] = '\0';
     parser->pending_doc = NULL;
@@ -1851,8 +1927,15 @@ FigNode *fig_parse(const char *source, const char *filename, FigParser *parser) 
 
     skip_newlines(parser);
 
-    while (!check(parser, TK_EOF) && !parser->had_error) {
+    while (!check(parser, TK_EOF)) {
         FigNode *stmt = parse_statement(parser);
+
+        if (parser->panic_mode) {
+            synchronize(parser);
+            fig_node_free(stmt);
+            skip_newlines(parser);
+            continue;
+        }
 
         if (prog->as.program.count >= prog->as.program.capacity) {
             prog->as.program.capacity *= 2;
@@ -1893,6 +1976,7 @@ void fig_node_free(FigNode *node) {
         case NODE_LET:
             fig_free(node->as.let.name);
             fig_node_free(node->as.let.init);
+            if (node->as.let.docstring) fig_free(node->as.let.docstring);
             break;
         case NODE_CALL:
             fig_free(node->as.call.name);

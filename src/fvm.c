@@ -1430,6 +1430,10 @@ int fig_exec_statement(FigNode *node, FigState *state) {
                 /* File module: use "./path" */
                 mod = fig_module_load_file(node->as.use_stmt.path,
                                            state->filename, state);
+            } else if (node->as.use_stmt.is_third_party) {
+                /* Third-party: use "author/package" */
+                mod = fig_module_load_third_party(node->as.use_stmt.path,
+                                                  state);
             } else {
                 /* Builtin module: use ident */
                 mod = fig_module_load(node->as.use_stmt.name, state);

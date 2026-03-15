@@ -72,6 +72,13 @@ typedef struct {
     FigType return_type;
 } ModFnSignature;
 
+/* --- Module property --- */
+typedef struct {
+    const char *module;
+    const char *name;
+    FigType type;
+} ModProperty;
+
 /* --- Check result --- */
 typedef struct {
     int errors;
@@ -88,5 +95,11 @@ CheckResult fig_check_ex(FigNode *program, const char *source,
 /* Validate a module file (suppresses top-level unused warnings). */
 CheckResult fig_check_module(FigNode *program, const char *source,
                               const char *filename);
+
+/* Accessor functions for LSP */
+const FnSignature      *fig_get_builtin_sigs(int *count);
+const char *const      *fig_get_valid_modules(int *count);
+const ModFnSignature   *fig_get_mod_fn_sigs(int *count);
+const ModProperty      *fig_get_mod_properties(int *count);
 
 #endif

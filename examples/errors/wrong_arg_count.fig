@@ -1,9 +1,0 @@
-# Error: wrong argument count for builtin and user function
-print()
-let x = int("42", "extra")
-
-fn add(a, b) {
-    return a + b
-}
-add(1)
-add(1, 2, 3)

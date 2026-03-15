@@ -1,0 +1,87 @@
+use debug
+
+# === Inspeção ===
+print("--- inspect ---")
+print(debug.inspect(42))
+print(debug.inspect("hello"))
+print(debug.inspect([1, 2, 3]))
+print(debug.inspect(null))
+print(debug.inspect(true))
+print(debug.inspect(3.14))
+
+let obj = {name: "fig", version: 1}
+print(debug.inspect(obj))
+
+# dump (escreve em stderr)
+debug.dump(42, "hello", [1, 2])
+
+# keys & values
+print("--- keys/values ---")
+print("keys:", debug.keys(obj))
+print("values:", debug.values(obj))
+
+# size
+print("--- size ---")
+print("size('hello'):", debug.size("hello"))
+print("size([1,2,3]):", debug.size([1, 2, 3]))
+print("size(obj):", debug.size(obj))
+print("size(42):", debug.size(42))
+
+# === Temporização ===
+print("--- timers ---")
+debug.timerStart("test")
+debug.sleep(50)
+let partial = debug.elapsed("test")
+print("elapsed after 50ms sleep:", partial > 0)
+debug.sleep(50)
+let total = debug.timerStop("test")
+print("total after 100ms sleep:", total > partial)
+
+# === Logging ===
+print("--- logging ---")
+debug.trace("trace message")
+debug.info("info message")
+debug.warn("warn message")
+debug.error("error message")
+debug.log("INFO", "custom log", 123)
+
+# setLevel
+debug.setLevel("WARN")
+debug.info("should be hidden")
+debug.warn("should appear")
+debug.setLevel("TRACE")
+debug.trace("visible again")
+
+# === Snapshots ===
+print("--- snapshots ---")
+let x = 10
+debug.snapshot("before", x)
+x = x + 32
+debug.snapshot("after", x)
+
+let snaps = debug.snapshots()
+print("snapshot count:", debug.size(snaps))
+print("snap[0] label:", snaps[0].label)
+print("snap[0] value:", snaps[0].value)
+print("snap[1] label:", snaps[1].label)
+print("snap[1] value:", snaps[1].value)
+
+debug.clearSnapshots()
+print("after clear:", debug.size(debug.snapshots()))
+
+# === Contadores ===
+print("--- counters ---")
+for i in range(5) {
+    debug.count("loop")
+}
+print("loop count:", debug.countGet("loop"))
+
+debug.count("calls")
+debug.count("calls")
+debug.count("calls")
+print("calls count:", debug.countGet("calls"))
+
+debug.countReset("calls")
+print("calls after reset:", debug.countGet("calls"))
+
+print("--- done ---")

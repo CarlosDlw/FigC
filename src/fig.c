@@ -9,12 +9,17 @@
 #include "fstate.h"
 #include "fmem.h"
 #include "fmodlib_test.h"
+#include "flsp.h"
 #include "fmodlib_system.h"
 #include "fmodule.h"
+#include "ftoml.h"
+#include "fregistry.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <limits.h>
+#include <libgen.h>
 
 
 /* ---- helpers ---- */
@@ -52,6 +57,39 @@ static int run_source(const char *source, const char *filename) {
 
     FigState state;
     fig_state_init(&state);
+
+    /* Inject __pkg_dir: search upward for fig.toml to find project root */
+    {
+        char pkg_dir[PATH_MAX];
+        int found = 0;
+        if (filename) {
+            char tmp[PATH_MAX];
+            snprintf(tmp, sizeof(tmp), "%s", filename);
+            char *dir = dirname(tmp);
+            char search[PATH_MAX - 16];
+            snprintf(search, sizeof(search), "%s", dir);
+            while (1) {
+                char toml[PATH_MAX];
+                snprintf(toml, sizeof(toml), "%s/fig.toml", search);
+                if (access(toml, F_OK) == 0) {
+                    realpath(search, pkg_dir);
+                    found = 1;
+                    break;
+                }
+                char *sl = strrchr(search, '/');
+                if (!sl) break;
+                *sl = '\0';
+            }
+            if (!found) {
+                realpath(dir, pkg_dir);
+                found = 1;
+            }
+        }
+        if (!found) {
+            getcwd(pkg_dir, sizeof(pkg_dir));
+        }
+        fig_state_declare(&state, "__pkg_dir", fig_string(pkg_dir));
+    }
 
     int result = fig_execute(program, &state, source, filename);
 
@@ -358,6 +396,588 @@ static int check_file(const char *path) {
 }
 
 
+/* ---- fig install ---- */
+
+static int copy_dir_recursive(const char *src, const char *dst) {
+    struct stat st;
+    if (stat(src, &st) != 0) return -1;
+
+    if (mkdir(dst, 0755) != 0 && errno != EEXIST) return -1;
+
+    DIR *d = opendir(src);
+    if (!d) return -1;
+
+    struct dirent *ent;
+    char src_path[1024], dst_path[1024];
+    int result = 0;
+
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+            continue;
+        if (strcmp(ent->d_name, ".git") == 0) continue;
+
+        snprintf(src_path, sizeof(src_path), "%s/%s", src, ent->d_name);
+        snprintf(dst_path, sizeof(dst_path), "%s/%s", dst, ent->d_name);
+
+        if (stat(src_path, &st) != 0) { result = -1; continue; }
+
+        if (S_ISDIR(st.st_mode)) {
+            if (copy_dir_recursive(src_path, dst_path) != 0) result = -1;
+        } else {
+            FILE *fin = fopen(src_path, "rb");
+            if (!fin) { result = -1; continue; }
+            FILE *fout = fopen(dst_path, "wb");
+            if (!fout) { fclose(fin); result = -1; continue; }
+            char buf[4096];
+            size_t n;
+            while ((n = fread(buf, 1, sizeof(buf), fin)) > 0)
+                fwrite(buf, 1, n, fout);
+            fclose(fin);
+            fclose(fout);
+        }
+    }
+    closedir(d);
+    return result;
+}
+
+static int remove_dir_recursive(const char *path) {
+    DIR *d = opendir(path);
+    if (!d) return -1;
+
+    struct dirent *ent;
+    char child[1024];
+    struct stat st;
+
+    while ((ent = readdir(d)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0)
+            continue;
+        snprintf(child, sizeof(child), "%s/%s", path, ent->d_name);
+        if (stat(child, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode))
+            remove_dir_recursive(child);
+        else
+            remove(child);
+    }
+    closedir(d);
+    return rmdir(path);
+}
+
+static int validate_pkg_key(const char *key) {
+    const char *slash = strchr(key, '/');
+    if (!slash || slash == key || slash[1] == '\0') return 0;
+    if (strchr(slash + 1, '/')) return 0;
+    return 1;
+}
+
+/* Add a dependency to the local fig.toml [deps] section.
+** Does nothing if no fig.toml exists in cwd. */
+static void add_dep_to_project_toml(const char *pkg_key,
+                                     const char *version) {
+    FILE *f = fopen("fig.toml", "r");
+    if (!f) return;
+
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buf = malloc(sz + 1);
+    if (!buf) { fclose(f); return; }
+    fread(buf, 1, sz, f);
+    buf[sz] = '\0';
+    fclose(f);
+
+    /* Check if this dep already exists */
+    const char *p = strstr(buf, "[deps]");
+    if (p) {
+        const char *line = p + 6;
+        while (*line == '\r' || *line == '\n') line++;
+        while (*line && *line != '[') {
+            /* Check if this line has our key */
+            const char *eol = strchr(line, '\n');
+            if (!eol) eol = line + strlen(line);
+            size_t key_len = strlen(pkg_key);
+            /* Match: "author/package" or 'author/package' */
+            if ((size_t)(eol - line) > key_len + 2) {
+                if ((line[0] == '"' || line[0] == '\'') &&
+                    strncmp(line + 1, pkg_key, key_len) == 0 &&
+                    (line[1 + key_len] == '"' || line[1 + key_len] == '\'')) {
+                    free(buf);
+                    return; /* already listed */
+                }
+            }
+            line = (*eol) ? eol + 1 : eol;
+        }
+    }
+
+    f = fopen("fig.toml", "w");
+    if (!f) { free(buf); return; }
+
+    if (p) {
+        /* [deps] exists — insert new entry after the header line */
+        const char *after_header = p + 6; /* skip "[deps]" */
+        while (*after_header == ' ' || *after_header == '\t') after_header++;
+        if (*after_header == '\r') after_header++;
+        if (*after_header == '\n') after_header++;
+
+        fwrite(buf, 1, (size_t)(after_header - buf), f);
+        fprintf(f, "\"%s\" = '%s'\n", pkg_key, version);
+        fputs(after_header, f);
+    } else {
+        /* No [deps] section — append it */
+        fputs(buf, f);
+        if (sz > 0 && buf[sz - 1] != '\n') fputc('\n', f);
+        fprintf(f, "\n[deps]\n\"%s\" = '%s'\n", pkg_key, version);
+    }
+
+    fclose(f);
+    free(buf);
+}
+
+static int cmd_install(const char *pkg_key) {
+    if (!validate_pkg_key(pkg_key)) {
+        fprintf(stderr, "fig: invalid package key '%s' (expected 'user/package')\n",
+                pkg_key);
+        return 1;
+    }
+
+    if (fig_registry_ensure_dirs() != 0) {
+        fprintf(stderr, "fig: cannot create ~/.fig/ directories\n");
+        return 1;
+    }
+
+    FigRegistry reg;
+    fig_registry_load(&reg);
+
+    if (fig_registry_find(&reg, pkg_key)) {
+        printf("  %s is already installed\n", pkg_key);
+        FigRegEntry *existing = fig_registry_find(&reg, pkg_key);
+        add_dep_to_project_toml(pkg_key,
+                                existing->version ? existing->version : "0.0.0");
+        fig_registry_free(&reg);
+        return 0;
+    }
+
+    /* Clone from GitHub to a temp directory */
+    char tmpdir[] = "/tmp/fig_install_XXXXXX";
+    if (!mkdtemp(tmpdir)) {
+        fprintf(stderr, "fig: cannot create temp directory\n");
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+             "git clone --depth 1 --quiet https://github.com/%s.git %s 2>&1",
+             pkg_key, tmpdir);
+
+    int rc = system(cmd);
+    if (rc != 0) {
+        fprintf(stderr, "fig: failed to clone https://github.com/%s.git\n",
+                pkg_key);
+        remove_dir_recursive(tmpdir);
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    /* Read fig.toml from clone */
+    char toml_path[1024];
+    snprintf(toml_path, sizeof(toml_path), "%s/fig.toml", tmpdir);
+
+    FigToml toml;
+    if (fig_toml_parse_file(toml_path, &toml) != 0 || !toml.name) {
+        fprintf(stderr, "fig: %s does not have a valid fig.toml\n", pkg_key);
+        fig_toml_free(&toml);
+        remove_dir_recursive(tmpdir);
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    /* Install dependencies recursively */
+    int dep_installed = 0;
+    for (int i = 0; i < toml.dep_count; i++) {
+        const char *dep_key = toml.deps[i].key;
+        if (!fig_registry_find(&reg, dep_key)) {
+            printf("  installing dependency %s...\n", dep_key);
+            if (cmd_install(dep_key) == 0) {
+                dep_installed++;
+                /* Reload registry after dep install */
+                fig_registry_free(&reg);
+                fig_registry_load(&reg);
+            }
+        }
+    }
+
+    /* Copy to ~/.fig/libs/<user>/<package>/ */
+    char *home = fig_registry_path();
+    /* strip /registry.json to get ~/.fig/ */
+    char *slash = strrchr(home, '/');
+    if (slash) *slash = '\0';
+
+    /* Extract user and package from key */
+    char user[256], package[256];
+    const char *key_slash = strchr(pkg_key, '/');
+    size_t user_len = (size_t)(key_slash - pkg_key);
+    memcpy(user, pkg_key, user_len);
+    user[user_len] = '\0';
+    snprintf(package, sizeof(package), "%s", key_slash + 1);
+
+    char author_dir[1024], pkg_dir[1024];
+    snprintf(author_dir, sizeof(author_dir), "%s/libs/%s", home, user);
+    snprintf(pkg_dir, sizeof(pkg_dir), "%s/libs/%s/%s", home, user, package);
+
+    struct stat st;
+    if (stat(author_dir, &st) != 0)
+        mkdir(author_dir, 0755);
+
+    copy_dir_recursive(tmpdir, pkg_dir);
+    remove_dir_recursive(tmpdir);
+
+    /* Register */
+    FigRegEntry entry = {0};
+    entry.key = (char *)pkg_key;
+    entry.author = toml.author_name ? toml.author_name : user;
+    entry.name = toml.name;
+    entry.version = toml.version ? toml.version : "0.0.0";
+    entry.description = toml.description ? toml.description : "";
+    entry.main_file = toml.main ? toml.main : "src/main.fig";
+    entry.source = "github";
+    entry.path = pkg_dir;
+    entry.dep_count = 0;
+    for (int i = 0; i < toml.dep_count && i < FIG_REG_MAX_DEPS; i++) {
+        entry.deps[entry.dep_count++] = toml.deps[i].key;
+    }
+
+    fig_registry_add(&reg, &entry);
+    fig_registry_save(&reg);
+
+    add_dep_to_project_toml(pkg_key, entry.version);
+
+    printf("  installed %s@%s\n", pkg_key, entry.version);
+    if (dep_installed > 0)
+        printf("  + %d dependenc%s\n", dep_installed,
+               dep_installed == 1 ? "y" : "ies");
+
+    fig_toml_free(&toml);
+    fig_registry_free(&reg);
+    fig_free(home);
+    return 0;
+}
+
+
+/* ---- fig remove ---- */
+
+static int cmd_remove(const char *pkg_key) {
+    if (!validate_pkg_key(pkg_key)) {
+        fprintf(stderr, "fig: invalid package key '%s'\n", pkg_key);
+        return 1;
+    }
+
+    FigRegistry reg;
+    fig_registry_load(&reg);
+
+    FigRegEntry *target = fig_registry_find(&reg, pkg_key);
+    if (!target) {
+        fprintf(stderr, "fig: package '%s' is not installed\n", pkg_key);
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    /* Check if any other package depends on this one */
+    for (int i = 0; i < reg.count; i++) {
+        FigRegEntry *e = &reg.entries[i];
+        if (e->key && strcmp(e->key, pkg_key) != 0) {
+            for (int j = 0; j < e->dep_count; j++) {
+                if (strcmp(e->deps[j], pkg_key) == 0) {
+                    fprintf(stderr,
+                        "fig: cannot remove '%s' (required by '%s')\n",
+                        pkg_key, e->key);
+                    fig_registry_free(&reg);
+                    return 1;
+                }
+            }
+        }
+    }
+
+    char *version = target->version ? fig_strdup(target->version) : fig_strdup("?");
+
+    /* Remove directory */
+    if (target->path)
+        remove_dir_recursive(target->path);
+
+    fig_registry_remove(&reg, pkg_key);
+    fig_registry_save(&reg);
+
+    printf("  removed %s@%s\n", pkg_key, version);
+
+    fig_free(version);
+    fig_registry_free(&reg);
+    return 0;
+}
+
+
+/* ---- fig list ---- */
+
+static int cmd_list(const char *arg) {
+    /* fig list . — show project deps */
+    if (arg && strcmp(arg, ".") == 0) {
+        FigToml toml;
+        if (fig_toml_parse_file("fig.toml", &toml) != 0) {
+            fprintf(stderr, "fig: no fig.toml in current directory\n");
+            return 1;
+        }
+
+        if (toml.dep_count == 0) {
+            printf("  no dependencies\n");
+            fig_toml_free(&toml);
+            return 0;
+        }
+
+        FigRegistry reg;
+        fig_registry_load(&reg);
+
+        for (int i = 0; i < toml.dep_count; i++) {
+            const char *key = toml.deps[i].key;
+            FigRegEntry *e = fig_registry_find(&reg, key);
+            if (e) {
+                printf("  %-24s %-8s \033[32m\xe2\x9c\x93 installed\033[0m\n",
+                       key, e->version ? e->version : "?");
+            } else {
+                printf("  %-24s %-8s \033[31m\xe2\x9c\x97 missing\033[0m\n",
+                       key, toml.deps[i].version ? toml.deps[i].version : "?");
+            }
+        }
+
+        fig_registry_free(&reg);
+        fig_toml_free(&toml);
+        return 0;
+    }
+
+    /* fig list — show all installed */
+    FigRegistry reg;
+    fig_registry_load(&reg);
+
+    if (reg.count == 0) {
+        printf("  no packages installed\n");
+        fig_registry_free(&reg);
+        return 0;
+    }
+
+    for (int i = 0; i < reg.count; i++) {
+        FigRegEntry *e = &reg.entries[i];
+        printf("  %-24s %-8s (%s)\n",
+               e->key ? e->key : "?",
+               e->version ? e->version : "?",
+               e->source ? e->source : "?");
+    }
+
+    fig_registry_free(&reg);
+    return 0;
+}
+
+
+/* ---- fig register . ---- */
+
+static int cmd_register(void) {
+    FigToml toml;
+    if (fig_toml_parse_file("fig.toml", &toml) != 0 || !toml.name) {
+        fprintf(stderr, "fig: no valid fig.toml in current directory\n");
+        return 1;
+    }
+
+    if (!toml.author_name) {
+        fprintf(stderr, "fig: fig.toml must have [authors] name\n");
+        fig_toml_free(&toml);
+        return 1;
+    }
+
+    /* Build key: author/name */
+    char key[512];
+    snprintf(key, sizeof(key), "%s/%s", toml.author_name, toml.name);
+
+    if (fig_registry_ensure_dirs() != 0) {
+        fprintf(stderr, "fig: cannot create ~/.fig/ directories\n");
+        fig_toml_free(&toml);
+        return 1;
+    }
+
+    /* Copy project to ~/.fig/libs/<author>/<name>/ */
+    char *reg_path = fig_registry_path();
+    char *slash = strrchr(reg_path, '/');
+    if (slash) *slash = '\0';
+
+    char author_dir[1024], pkg_dir[1024];
+    snprintf(author_dir, sizeof(author_dir), "%s/libs/%s",
+             reg_path, toml.author_name);
+    snprintf(pkg_dir, sizeof(pkg_dir), "%s/libs/%s/%s",
+             reg_path, toml.author_name, toml.name);
+
+    struct stat st;
+    if (stat(author_dir, &st) != 0)
+        mkdir(author_dir, 0755);
+
+    /* Remove old version if exists */
+    if (stat(pkg_dir, &st) == 0)
+        remove_dir_recursive(pkg_dir);
+
+    copy_dir_recursive(".", pkg_dir);
+
+    /* Register */
+    FigRegistry reg;
+    fig_registry_load(&reg);
+
+    FigRegEntry entry = {0};
+    entry.key = key;
+    entry.author = toml.author_name;
+    entry.name = toml.name;
+    entry.version = toml.version ? toml.version : "0.0.0";
+    entry.description = toml.description ? toml.description : "";
+    entry.main_file = toml.main ? toml.main : "src/main.fig";
+    entry.source = "local";
+    entry.path = pkg_dir;
+    entry.dep_count = 0;
+    for (int i = 0; i < toml.dep_count && i < FIG_REG_MAX_DEPS; i++) {
+        entry.deps[entry.dep_count++] = toml.deps[i].key;
+    }
+
+    fig_registry_add(&reg, &entry);
+    fig_registry_save(&reg);
+
+    printf("  registered %s@%s (local)\n", key, entry.version);
+
+    fig_registry_free(&reg);
+    fig_toml_free(&toml);
+    fig_free(reg_path);
+    return 0;
+}
+
+
+/* ---- fig update ---- */
+
+static int cmd_update(const char *pkg_key) {
+    if (!validate_pkg_key(pkg_key)) {
+        fprintf(stderr, "fig: invalid package key '%s'\n", pkg_key);
+        return 1;
+    }
+
+    FigRegistry reg;
+    fig_registry_load(&reg);
+
+    FigRegEntry *existing = fig_registry_find(&reg, pkg_key);
+    if (!existing) {
+        fprintf(stderr, "fig: package '%s' is not installed\n", pkg_key);
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    if (existing->source && strcmp(existing->source, "local") == 0) {
+        fprintf(stderr, "fig: cannot update local package '%s' (use 'fig register .')\n",
+                pkg_key);
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    char *old_version = existing->version ? fig_strdup(existing->version) : fig_strdup("?");
+
+    /* Clone fresh from GitHub */
+    char tmpdir[] = "/tmp/fig_update_XXXXXX";
+    if (!mkdtemp(tmpdir)) {
+        fprintf(stderr, "fig: cannot create temp directory\n");
+        fig_free(old_version);
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    char cmd[1024];
+    snprintf(cmd, sizeof(cmd),
+             "git clone --depth 1 --quiet https://github.com/%s.git %s 2>&1",
+             pkg_key, tmpdir);
+
+    int rc = system(cmd);
+    if (rc != 0) {
+        fprintf(stderr, "fig: failed to clone https://github.com/%s.git\n",
+                pkg_key);
+        remove_dir_recursive(tmpdir);
+        fig_free(old_version);
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    /* Read new fig.toml */
+    char toml_path[1024];
+    snprintf(toml_path, sizeof(toml_path), "%s/fig.toml", tmpdir);
+
+    FigToml toml;
+    if (fig_toml_parse_file(toml_path, &toml) != 0 || !toml.name) {
+        fprintf(stderr, "fig: cloned %s does not have a valid fig.toml\n",
+                pkg_key);
+        fig_toml_free(&toml);
+        remove_dir_recursive(tmpdir);
+        fig_free(old_version);
+        fig_registry_free(&reg);
+        return 1;
+    }
+
+    /* Check if version changed */
+    const char *new_version = toml.version ? toml.version : "0.0.0";
+    if (strcmp(old_version, new_version) == 0) {
+        printf("  %s is already up to date (%s)\n", pkg_key, old_version);
+        fig_toml_free(&toml);
+        remove_dir_recursive(tmpdir);
+        fig_free(old_version);
+        fig_registry_free(&reg);
+        return 0;
+    }
+
+    /* Replace old with new */
+    if (existing->path)
+        remove_dir_recursive(existing->path);
+
+    /* Copy clone to pkg dir */
+    char *reg_path_str = fig_registry_path();
+    char *rslash = strrchr(reg_path_str, '/');
+    if (rslash) *rslash = '\0';
+
+    char user[256], package[256];
+    const char *key_slash = strchr(pkg_key, '/');
+    size_t ulen = (size_t)(key_slash - pkg_key);
+    memcpy(user, pkg_key, ulen);
+    user[ulen] = '\0';
+    snprintf(package, sizeof(package), "%s", key_slash + 1);
+
+    char pkg_dir[1024];
+    snprintf(pkg_dir, sizeof(pkg_dir), "%s/libs/%s/%s",
+             reg_path_str, user, package);
+
+    copy_dir_recursive(tmpdir, pkg_dir);
+    remove_dir_recursive(tmpdir);
+
+    /* Update registry entry */
+    FigRegEntry new_entry = {0};
+    new_entry.key = (char *)pkg_key;
+    new_entry.author = toml.author_name ? toml.author_name : user;
+    new_entry.name = toml.name;
+    new_entry.version = (char *)new_version;
+    new_entry.description = toml.description ? toml.description : "";
+    new_entry.main_file = toml.main ? toml.main : "src/main.fig";
+    new_entry.source = "github";
+    new_entry.path = pkg_dir;
+    new_entry.dep_count = 0;
+    for (int i = 0; i < toml.dep_count && i < FIG_REG_MAX_DEPS; i++) {
+        new_entry.deps[new_entry.dep_count++] = toml.deps[i].key;
+    }
+
+    fig_registry_add(&reg, &new_entry);
+    fig_registry_save(&reg);
+
+    printf("  updated %s: %s -> %s\n", pkg_key, old_version, new_version);
+
+    fig_toml_free(&toml);
+    fig_registry_free(&reg);
+    fig_free(old_version);
+    fig_free(reg_path_str);
+    return 0;
+}
+
+
 /* ---- usage ---- */
 
 static void print_usage(void) {
@@ -368,6 +988,13 @@ static void print_usage(void) {
     fprintf(stderr, "  fig init [path]        initialize a new project\n");
     fprintf(stderr, "  fig test               run tests\n");
     fprintf(stderr, "  fig check <script.fig> check a script for errors\n");
+    fprintf(stderr, "  fig install <user/pkg> install a package from GitHub\n");
+    fprintf(stderr, "  fig remove <user/pkg>  remove an installed package\n");
+    fprintf(stderr, "  fig list               list installed packages\n");
+    fprintf(stderr, "  fig list .             list project dependencies\n");
+    fprintf(stderr, "  fig register .         register current project locally\n");
+    fprintf(stderr, "  fig update <user/pkg>  update a package from GitHub\n");
+    fprintf(stderr, "  fig lsp                start the LSP server\n");
 }
 
 
@@ -409,6 +1036,43 @@ int main(int argc, char **argv) {
             return 1;
         }
         return check_file(argv[2]);
+    }
+
+    if (strcmp(cmd, "install") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "fig: 'install' requires a package (user/package)\n");
+            return 1;
+        }
+        return cmd_install(argv[2]);
+    }
+
+    if (strcmp(cmd, "remove") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "fig: 'remove' requires a package (user/package)\n");
+            return 1;
+        }
+        return cmd_remove(argv[2]);
+    }
+
+    if (strcmp(cmd, "list") == 0) {
+        const char *arg = (argc >= 3) ? argv[2] : NULL;
+        return cmd_list(arg);
+    }
+
+    if (strcmp(cmd, "register") == 0) {
+        return cmd_register();
+    }
+
+    if (strcmp(cmd, "update") == 0) {
+        if (argc < 3) {
+            fprintf(stderr, "fig: 'update' requires a package (user/package)\n");
+            return 1;
+        }
+        return cmd_update(argv[2]);
+    }
+
+    if (strcmp(cmd, "lsp") == 0) {
+        return fig_lsp_main();
     }
 
     fprintf(stderr, "fig: unknown command '%s'\n", cmd);

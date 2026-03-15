@@ -14,7 +14,7 @@ MYLIBS=
 
 FIG_T= fig
 
-CORE_O= fmem.o fobject.o fstring.o flex.o fparser.o fstate.o fctype.o fcheck.o fvm.o ffunc.o fbaselib.o ferror.o fmodule.o fcorolib.o fdo.o ftoml.o fregistry.o fmodlib_test.o fmodlib_arrays.o fmodlib_crypto.o fmodlib_csv.o fmodlib_date.o fmodlib_debug.o fmodlib_http.o fmodlib_io.o fmodlib_json.o fmodlib_math.o fmodlib_objects.o fmodlib_path.o fmodlib_regex.o fmodlib_runtime.o fmodlib_strings.o fmodlib_system.o fmodlib_term.o fmodlib_ffi.o fmodlib_sqlite.o fmodlib_socket.o flsp.o
+CORE_O= fmem.o fintern.o farena.o fpool.o fobject.o fstring.o flex.o fparser.o fstate.o fctype.o fcheck.o fvm.o ffunc.o fbaselib.o ferror.o fmodule.o fcorolib.o fdo.o ftoml.o fregistry.o fmodlib_test.o fmodlib_arrays.o fmodlib_crypto.o fmodlib_csv.o fmodlib_date.o fmodlib_debug.o fmodlib_http.o fmodlib_io.o fmodlib_json.o fmodlib_math.o fmodlib_objects.o fmodlib_path.o fmodlib_regex.o fmodlib_runtime.o fmodlib_strings.o fmodlib_system.o fmodlib_term.o fmodlib_ffi.o fmodlib_sqlite.o fmodlib_socket.o flsp.o
 
 FIG_O= fig.o
 
@@ -40,14 +40,17 @@ clean:
 # --- Dependencies ---
 
 fmem.o: fmem.c fmem.h fprefix.h
-fobject.o: fobject.c fobject.h fmem.h fprefix.h flimits.h
+fintern.o: fintern.c fintern.h fmem.h fprefix.h
+farena.o: farena.c farena.h fprefix.h
+fpool.o: fpool.c fpool.h fobject.h fmem.h fprefix.h
+fobject.o: fobject.c fobject.h fmem.h fintern.h fpool.h fstate.h fcorolib.h fprefix.h flimits.h
 fstring.o: fstring.c fstring.h fmem.h fprefix.h
 flex.o: flex.c flex.h fmem.h fprefix.h
 fparser.o: fparser.c fparser.h flex.h fmem.h fstring.h fprefix.h flimits.h
 fstate.o: fstate.c fstate.h fobject.h fmem.h fprefix.h figconf.h
 fctype.o: fctype.c fctype.h
 fcheck.o: fcheck.c fcheck.h fctype.h fparser.h ferror.h fmem.h fprefix.h
-fvm.o: fvm.c fvm.h ffunc.h fbaselib.h fparser.h fstate.h fobject.h fmem.h fstring.h fprefix.h fdo.h fcorolib.h
+fvm.o: fvm.c fvm.h ffunc.h fbaselib.h fparser.h fstate.h fobject.h fmem.h fstring.h fprefix.h fdo.h fcorolib.h farena.h
 ffunc.o: ffunc.c ffunc.h fvm.h fobject.h fparser.h fstate.h fmem.h fstring.h fprefix.h
 fbaselib.o: fbaselib.c fbaselib.h fvm.h fobject.h fparser.h fstate.h fmem.h fprefix.h
 ferror.o: ferror.c ferror.h fstate.h fobject.h fprefix.h
@@ -74,7 +77,7 @@ fmodlib_socket.o: fmodlib_socket.c fmodlib_socket.h fmem.h ferror.h fobject.h fs
 fmodlib_test.o: fmodlib_test.c fmodlib_test.h fvm.h ffunc.h fmem.h ferror.h fobject.h fstate.h
 fcorolib.o: fcorolib.c fcorolib.h fprefix.h figconf.h fmem.h
 fdo.o: fdo.c fdo.h fcorolib.h fobject.h fstate.h fvm.h fmem.h fprefix.h figconf.h
-fig.o: fig.c fprefix.h figconf.h fparser.h fcheck.h fvm.h fstate.h fmem.h fmodlib_test.h flsp.h
+fig.o: fig.c fprefix.h figconf.h fparser.h fcheck.h fvm.h fstate.h fmem.h fmodlib_test.h flsp.h fintern.h farena.h fpool.h
 flsp.o: flsp.c flsp.h fparser.h fcheck.h fctype.h ferror.h fmem.h
 
 .PHONY: all clean default

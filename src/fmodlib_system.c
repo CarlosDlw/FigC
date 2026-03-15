@@ -69,11 +69,11 @@ static void strip_trailing_newlines(char *s) {
 static FigValue sys_exec(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "system.exec(cmd) expects a string");
         return fig_null();
     }
-    FILE *fp = popen(args[0].as.string, "r");
+    FILE *fp = popen(AS_STRING(args[0]), "r");
     if (!fp) {
         fig_runtime_error(state, 0, "system.exec: failed to execute command");
         return fig_null();
@@ -90,11 +90,11 @@ static FigValue sys_exec(FigValue *args, int argc,
 static FigValue sys_execAll(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "system.execAll(cmd) expects a string");
         return fig_null();
     }
-    const char *cmd = args[0].as.string;
+    const char *cmd = AS_STRING(args[0]);
 
     /* Create temp file for stderr */
     char errpath[] = "/tmp/fig_stderr_XXXXXX";
@@ -150,11 +150,11 @@ static FigValue sys_execAll(FigValue *args, int argc,
 static FigValue sys_which(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "system.which(cmd) expects a string");
         return fig_null();
     }
-    const char *name = args[0].as.string;
+    const char *name = AS_STRING(args[0]);
 
     /* Reject names with path separators or shell meta-characters */
     for (const char *p = name; *p; p++) {
@@ -307,13 +307,13 @@ static FigValue sys_locale(FigValue *args, int argc,
 static FigValue sys_kill(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "system.kill(pid, signal) expects two integers");
         return fig_null();
     }
-    int pid = args[0].as.integer;
-    int sig = args[1].as.integer;
+    int pid = AS_INT(args[0]);
+    int sig = AS_INT(args[1]);
     return fig_bool(kill(pid, sig) == 0);
 }
 
@@ -321,11 +321,11 @@ static FigValue sys_kill(FigValue *args, int argc,
 static FigValue sys_open(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "system.open(target) expects a string");
         return fig_null();
     }
-    const char *target = args[0].as.string;
+    const char *target = AS_STRING(args[0]);
 
     /* Validate: reject shell meta-characters to prevent injection */
     for (const char *p = target; *p; p++) {

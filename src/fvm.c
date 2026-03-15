@@ -7,10 +7,11 @@
 #include "fbaselib.h"
 #include "fmodule.h"
 #include "fmem.h"
-#include "fstring.h"
+
 #include "figconf.h"
 #include "fdo.h"
 #include "fcorolib.h"
+#include "farena.h"
 
 static FigValue eval_binary(FigNode *node, FigState *state) {
     FigValue left = fig_eval(node->as.binary.left, state);
@@ -39,40 +40,55 @@ static FigValue eval_binary(FigNode *node, FigState *state) {
     FigValue right = fig_eval(node->as.binary.right, state);
 
     /* String concatenation with + */
-    if (op == TK_PLUS && (left.type == VAL_STRING || right.type == VAL_STRING)) {
-        char *ls = fig_value_tostring(left);
-        char *rs = fig_value_tostring(right);
-        char *result = fig_str_concat(ls, rs);
-        fig_free(ls);
-        fig_free(rs);
+    if (op == TK_PLUS && (IS_STRING(left) || IS_STRING(right))) {
+        size_t mark = fig_arena_save();
+        char *ls, *rs;
+        if (IS_STRING(left)) {
+            ls = AS_STRING(left);
+        } else {
+            ls = fig_value_tostring(left);
+        }
+        if (IS_STRING(right)) {
+            rs = AS_STRING(right);
+        } else {
+            rs = fig_value_tostring(right);
+        }
+        size_t la = strlen(ls);
+        size_t ra = strlen(rs);
+        char *result = fig_arena_alloc(la + ra + 1);
+        memcpy(result, ls, la);
+        memcpy(result + la, rs, ra);
+        result[la + ra] = '\0';
+        if (!IS_STRING(left)) fig_free(ls);
+        if (!IS_STRING(right)) fig_free(rs);
+        FigValue v = fig_string(result);
         fig_value_free(&left);
         fig_value_free(&right);
-        FigValue v = fig_string(result);
-        fig_free(result);
+        fig_arena_restore(mark);
         return v;
     }
 
     /* Equality: works for all types */
     if (op == TK_EQEQ || op == TK_NEQ) {
         int eq = 0;
-        if (left.type != right.type) {
+        if (fig_typeof(left) != fig_typeof(right)) {
             eq = 0;
         } else {
-            switch (left.type) {
+            switch (fig_typeof(left)) {
                 case VAL_NULL:  eq = 1; break;
-                case VAL_BOOL:  eq = (left.as.boolean == right.as.boolean); break;
-                case VAL_INT:   eq = (left.as.integer == right.as.integer); break;
-                case VAL_FLOAT: eq = (left.as.number == right.as.number); break;
-                case VAL_STRING: eq = (strcmp(left.as.string, right.as.string) == 0); break;
-                case VAL_LIST:     eq = 0; break; /* lists compare by reference */
-                case VAL_OBJECT:   eq = 0; break; /* objects compare by reference */
-                case VAL_FUNCTION: eq = (left.as.function == right.as.function); break;
-                case VAL_STRUCT_DEF: eq = (left.as.struct_def == right.as.struct_def); break;
-                case VAL_INSTANCE: eq = (left.as.instance == right.as.instance); break;
-                case VAL_ENUM: eq = (strcmp(left.as.enumval->enum_name, right.as.enumval->enum_name) == 0
-                                  && strcmp(left.as.enumval->variant_name, right.as.enumval->variant_name) == 0); break;
-                case VAL_NATIVE_FN: eq = (left.as.native_fn->fn == right.as.native_fn->fn); break;
-                case VAL_FUTURE: eq = (left.as.future == right.as.future); break;
+                case VAL_BOOL:  eq = (AS_BOOL(left) == AS_BOOL(right)); break;
+                case VAL_INT:   eq = (AS_INT(left) == AS_INT(right)); break;
+                case VAL_FLOAT: eq = (AS_DOUBLE(left) == AS_DOUBLE(right)); break;
+                case VAL_STRING: eq = (strcmp(AS_STRING(left), AS_STRING(right)) == 0); break;
+                case VAL_LIST:     eq = 0; break;
+                case VAL_OBJECT:   eq = 0; break;
+                case VAL_FUNCTION: eq = (AS_FUNCTION(left) == AS_FUNCTION(right)); break;
+                case VAL_STRUCT_DEF: eq = (AS_STRUCT_DEF(left) == AS_STRUCT_DEF(right)); break;
+                case VAL_INSTANCE: eq = (AS_INSTANCE(left) == AS_INSTANCE(right)); break;
+                case VAL_ENUM: eq = (strcmp(AS_ENUM(left)->enum_name, AS_ENUM(right)->enum_name) == 0
+                                  && strcmp(AS_ENUM(left)->variant_name, AS_ENUM(right)->variant_name) == 0); break;
+                case VAL_NATIVE_FN: eq = (AS_NATIVE_FN(left)->fn == AS_NATIVE_FN(right)->fn); break;
+                case VAL_FUTURE: eq = (AS_FUTURE(left) == AS_FUTURE(right)); break;
             }
         }
         fig_value_free(&left);
@@ -81,8 +97,8 @@ static FigValue eval_binary(FigNode *node, FigState *state) {
     }
 
     /* Numeric operations require numeric operands */
-    if ((left.type != VAL_INT && left.type != VAL_FLOAT) ||
-        (right.type != VAL_INT && right.type != VAL_FLOAT)) {
+    if ((!IS_INT(left) && !IS_DOUBLE(left)) ||
+        (!IS_INT(right) && !IS_DOUBLE(right))) {
         fig_runtime_error(state, node->line,
                       "arithmetic requires numeric operands");
         fig_value_free(&left);
@@ -90,18 +106,18 @@ static FigValue eval_binary(FigNode *node, FigState *state) {
         return fig_null();
     }
 
-    int use_float = (left.type == VAL_FLOAT || right.type == VAL_FLOAT
+    int use_float = (IS_DOUBLE(left) || IS_DOUBLE(right)
                      || op == TK_SLASH);
 
     fig_Number lf = 0, rf = 0;
     fig_Integer li = 0, ri = 0;
 
     if (use_float) {
-        lf = (left.type == VAL_FLOAT) ? left.as.number : (fig_Number)left.as.integer;
-        rf = (right.type == VAL_FLOAT) ? right.as.number : (fig_Number)right.as.integer;
+        lf = IS_DOUBLE(left) ? AS_DOUBLE(left) : (fig_Number)AS_INT(left);
+        rf = IS_DOUBLE(right) ? AS_DOUBLE(right) : (fig_Number)AS_INT(right);
     } else {
-        li = (left.type == VAL_INT) ? left.as.integer : (fig_Integer)left.as.number;
-        ri = (right.type == VAL_INT) ? right.as.integer : (fig_Integer)right.as.number;
+        li = IS_INT(left) ? AS_INT(left) : (fig_Integer)AS_DOUBLE(left);
+        ri = IS_INT(right) ? AS_INT(right) : (fig_Integer)AS_DOUBLE(right);
     }
 
     fig_value_free(&left);
@@ -150,13 +166,13 @@ static FigValue eval_unary(FigNode *node, FigState *state) {
     FigValue operand = fig_eval(node->as.unary.operand, state);
     switch (node->as.unary.op) {
         case TK_MINUS:
-            if (operand.type == VAL_INT) return fig_int(-operand.as.integer);
-            if (operand.type == VAL_FLOAT) return fig_float(-operand.as.number);
+            if (IS_INT(operand)) return fig_int(-AS_INT(operand));
+            if (IS_DOUBLE(operand)) return fig_float(-AS_DOUBLE(operand));
             fig_runtime_error(state, node->line, "cannot negate non-numeric value");
             fig_value_free(&operand);
             return fig_null();
         case TK_PLUS:
-            if (operand.type == VAL_INT || operand.type == VAL_FLOAT) return operand;
+            if (IS_INT(operand) || IS_DOUBLE(operand)) return operand;
             fig_runtime_error(state, node->line, "unary '+' requires numeric value");
             fig_value_free(&operand);
             return fig_null();
@@ -180,8 +196,8 @@ static FigValue eval_call(FigNode *node, FigState *state) {
 
     /* Check for user-defined function */
     FigValue *func_val = fig_state_get(state, node->as.call.name);
-    if (func_val && func_val->type == VAL_FUNCTION) {
-        FigFunction *fn = func_val->as.function;
+    if (func_val && IS_FUNCTION(*func_val)) {
+        FigFunction *fn = AS_FUNCTION(*func_val);
         if (fn->is_async) {
             /* Async function: create future, expanding spreads */
             int raw_argc = node->as.call.arg_count;
@@ -191,16 +207,16 @@ static FigValue eval_call(FigNode *node, FigState *state) {
             for (int i = 0; i < raw_argc; i++) {
                 if (node->as.call.args[i]->type == NODE_SPREAD) {
                     FigValue spread = fig_eval(node->as.call.args[i]->as.spread.operand, state);
-                    if (spread.type != VAL_LIST) {
+                    if (!IS_LIST(spread)) {
                         fig_runtime_error(state, node->as.call.args[i]->line,
                             "spread argument must be a list");
                         fig_value_free(&spread);
                         fig_free(args);
                         return fig_null();
                     }
-                    for (int j = 0; j < spread.as.list->count; j++) {
+                    for (int j = 0; j < AS_LIST(spread)->count; j++) {
                         if (argc >= capacity) { capacity *= 2; args = fig_realloc(args, sizeof(FigValue) * capacity); }
-                        args[argc++] = fig_value_copy(spread.as.list->items[j]);
+                        args[argc++] = fig_value_copy(AS_LIST(spread)->items[j]);
                     }
                     fig_value_free(&spread);
                 } else {
@@ -218,8 +234,8 @@ static FigValue eval_call(FigNode *node, FigState *state) {
     }
 
     /* Check for struct instantiation */
-    if (func_val && func_val->type == VAL_STRUCT_DEF) {
-        FigStructDef *def = func_val->as.struct_def;
+    if (func_val && IS_STRUCT_DEF(*func_val)) {
+        FigStructDef *def = AS_STRUCT_DEF(*func_val);
         FigInstance *inst = fig_instance_new(def);
 
         /* Initialize fields with defaults */
@@ -246,7 +262,8 @@ static FigValue eval_call(FigNode *node, FigState *state) {
                     fig_value_free(&iv);
                     return fig_null();
                 }
-                FigValue *args = fig_alloc(sizeof(FigValue) * (argc > 0 ? argc : 1));
+                size_t init_mark = fig_arena_save();
+                FigValue *args = fig_arena_alloc(sizeof(FigValue) * (argc > 0 ? argc : 1));
                 for (int j = 0; j < argc; j++) {
                     args[j] = fig_eval(node->as.call.args[j], state);
                 }
@@ -261,7 +278,7 @@ static FigValue eval_call(FigNode *node, FigState *state) {
                 }
                 fig_exec_statement(method->as.fn.body, state);
                 fig_state_pop_scope(state);
-                fig_free(args);
+                fig_arena_restore(init_mark);
                 break;
             }
         }
@@ -270,8 +287,8 @@ static FigValue eval_call(FigNode *node, FigState *state) {
     }
 
     /* Check for native function stored in variable */
-    if (func_val && func_val->type == VAL_NATIVE_FN) {
-        FigNativeFunc *nf = func_val->as.native_fn;
+    if (func_val && IS_NATIVE_FN(*func_val)) {
+        FigNativeFunc *nf = AS_NATIVE_FN(*func_val);
         int raw_argc = node->as.call.arg_count;
         int capacity = raw_argc > 0 ? raw_argc * 2 : 4;
         int argc = 0;
@@ -279,16 +296,16 @@ static FigValue eval_call(FigNode *node, FigState *state) {
         for (int i = 0; i < raw_argc; i++) {
             if (node->as.call.args[i]->type == NODE_SPREAD) {
                 FigValue spread = fig_eval(node->as.call.args[i]->as.spread.operand, state);
-                if (spread.type != VAL_LIST) {
+                if (!IS_LIST(spread)) {
                     fig_runtime_error(state, node->as.call.args[i]->line,
                         "spread argument must be a list");
                     fig_value_free(&spread);
                     fig_free(args);
                     return fig_null();
                 }
-                for (int j = 0; j < spread.as.list->count; j++) {
+                for (int j = 0; j < AS_LIST(spread)->count; j++) {
                     if (argc >= capacity) { capacity *= 2; args = fig_realloc(args, sizeof(FigValue) * capacity); }
-                    args[argc++] = fig_value_copy(spread.as.list->items[j]);
+                    args[argc++] = fig_value_copy(AS_LIST(spread)->items[j]);
                 }
                 fig_value_free(&spread);
             } else {
@@ -446,18 +463,36 @@ FigValue fig_eval(FigNode *node, FigState *state) {
         case NODE_STRING_LIT:
             return fig_string(node->as.string_val);
         case NODE_FSTRING: {
-            char *buf = fig_strdup("");
+            size_t arena_mark = fig_arena_save();
+            size_t total_len = 0;
+            size_t buf_cap = 256;
+            char *buf = fig_arena_alloc(buf_cap);
+            buf[0] = '\0';
             for (int i = 0; i < node->as.fstring.part_count; i++) {
                 FigValue part = fig_eval(node->as.fstring.parts[i], state);
-                char *s = fig_value_tostring(part);
-                char *tmp = fig_str_concat(buf, s);
-                fig_free(buf);
-                fig_free(s);
+                char *s;
+                int need_free = 0;
+                if (IS_STRING(part)) {
+                    s = AS_STRING(part);
+                } else {
+                    s = fig_value_tostring(part);
+                    need_free = 1;
+                }
+                size_t slen = strlen(s);
+                if (total_len + slen + 1 > buf_cap) {
+                    while (total_len + slen + 1 > buf_cap) buf_cap *= 2;
+                    char *new_buf = fig_arena_alloc(buf_cap);
+                    memcpy(new_buf, buf, total_len);
+                    buf = new_buf;
+                }
+                memcpy(buf + total_len, s, slen);
+                total_len += slen;
+                buf[total_len] = '\0';
+                if (need_free) fig_free(s);
                 fig_value_free(&part);
-                buf = tmp;
             }
             FigValue result = fig_string(buf);
-            fig_free(buf);
+            fig_arena_restore(arena_mark);
             return result;
         }
         case NODE_BOOL_LIT:
@@ -489,14 +524,14 @@ FigValue fig_eval(FigNode *node, FigState *state) {
             for (int i = 0; i < node->as.list.count; i++) {
                 if (node->as.list.elements[i]->type == NODE_SPREAD) {
                     FigValue spread = fig_eval(node->as.list.elements[i]->as.spread.operand, state);
-                    if (spread.type != VAL_LIST) {
+                    if (!IS_LIST(spread)) {
                         fig_runtime_error(state, node->as.list.elements[i]->line,
                             "spread operand must be a list");
                         fig_value_free(&spread);
                         return fig_list(list);
                     }
-                    for (int j = 0; j < spread.as.list->count; j++) {
-                        fig_list_push(list, fig_value_copy(spread.as.list->items[j]));
+                    for (int j = 0; j < AS_LIST(spread)->count; j++) {
+                        fig_list_push(list, fig_value_copy(AS_LIST(spread)->items[j]));
                     }
                     fig_value_free(&spread);
                 } else {
@@ -508,17 +543,17 @@ FigValue fig_eval(FigNode *node, FigState *state) {
         }
         case NODE_LIST_COMP: {
             FigValue iter = fig_eval(node->as.list_comp.iterable, state);
-            if (iter.type != VAL_LIST) {
+            if (!IS_LIST(iter)) {
                 fig_runtime_error(state, node->line,
                     "list comprehension requires a list to iterate");
                 fig_value_free(&iter);
                 return fig_null();
             }
             FigList *result = fig_list_new();
-            for (int i = 0; i < iter.as.list->count; i++) {
+            for (int i = 0; i < AS_LIST(iter)->count; i++) {
                 fig_state_push_scope(state);
                 fig_state_declare(state, node->as.list_comp.var_name,
-                                  fig_value_copy(iter.as.list->items[i]));
+                                  fig_value_copy(AS_LIST(iter)->items[i]));
                 if (node->as.list_comp.condition) {
                     FigValue cond = fig_eval(node->as.list_comp.condition, state);
                     int pass = fig_value_truthy(cond);
@@ -538,53 +573,53 @@ FigValue fig_eval(FigNode *node, FigState *state) {
         case NODE_INDEX: {
             FigValue obj = fig_eval(node->as.index.object, state);
             FigValue idx = fig_eval(node->as.index.index, state);
-            if (obj.type == VAL_LIST) {
-                if (idx.type != VAL_INT) {
+            if (IS_LIST(obj)) {
+                if (!IS_INT(idx)) {
                     fig_runtime_error(state, node->line, "list index must be integer");
                     fig_value_free(&obj);
                     fig_value_free(&idx);
                     return fig_null();
                 }
-                int i = (int)idx.as.integer;
-                int len = obj.as.list->count;
+                int i = (int)AS_INT(idx);
+                int len = AS_LIST(obj)->count;
                 if (i < 0) i += len;  /* negative index */
                 if (i < 0 || i >= len) {
-                    fig_runtime_error(state, node->line, "list index %d out of range (size %d)", (int)idx.as.integer, len);
+                    fig_runtime_error(state, node->line, "list index %d out of range (size %d)", (int)AS_INT(idx), len);
                     fig_value_free(&obj);
                     return fig_null();
                 }
-                FigValue result = fig_value_copy(obj.as.list->items[i]);
+                FigValue result = fig_value_copy(AS_LIST(obj)->items[i]);
                 fig_value_free(&obj);
                 return result;
             }
-            if (obj.type == VAL_STRING) {
-                if (idx.type != VAL_INT) {
+            if (IS_STRING(obj)) {
+                if (!IS_INT(idx)) {
                     fig_runtime_error(state, node->line, "string index must be integer");
                     fig_value_free(&obj);
                     fig_value_free(&idx);
                     return fig_null();
                 }
-                int i = (int)idx.as.integer;
-                int len = (int)strlen(obj.as.string);
+                int i = (int)AS_INT(idx);
+                int len = (int)strlen(AS_STRING(obj));
                 if (i < 0) i += len;
                 if (i < 0 || i >= len) {
-                    fig_runtime_error(state, node->line, "string index %d out of range (size %d)", (int)idx.as.integer, len);
+                    fig_runtime_error(state, node->line, "string index %d out of range (size %d)", (int)AS_INT(idx), len);
                     fig_value_free(&obj);
                     return fig_null();
                 }
-                char buf[2] = { obj.as.string[i], '\0' };
+                char buf[2] = { AS_STRING(obj)[i], '\0' };
                 FigValue result = fig_string(buf);
                 fig_value_free(&obj);
                 return result;
             }
-            if (obj.type == VAL_OBJECT) {
-                if (idx.type != VAL_STRING) {
+            if (IS_OBJECT(obj)) {
+                if (!IS_STRING(idx)) {
                     fig_runtime_error(state, node->line, "object key must be string");
                     fig_value_free(&obj);
                     fig_value_free(&idx);
                     return fig_null();
                 }
-                FigValue *val = fig_object_get(obj.as.object, idx.as.string);
+                FigValue *val = fig_object_get(AS_OBJECT(obj), AS_STRING(idx));
                 FigValue result = val ? fig_value_copy(*val) : fig_null();
                 fig_value_free(&obj);
                 fig_value_free(&idx);
@@ -597,20 +632,19 @@ FigValue fig_eval(FigNode *node, FigState *state) {
         }
         case NODE_SLICE: {
             FigValue obj = fig_eval(node->as.slice.object, state);
-            if (obj.type == VAL_LIST) {
-                int len = obj.as.list->count;
-                /* Evaluate start/stop/step, defaulting as Python does */
+            if (IS_LIST(obj)) {
+                int len = AS_LIST(obj)->count;
                 int step = 1;
                 if (node->as.slice.step) {
                     FigValue sv = fig_eval(node->as.slice.step, state);
-                    if (sv.type != VAL_INT || sv.as.integer == 0) {
+                    if (!IS_INT(sv) || AS_INT(sv) == 0) {
                         fig_runtime_error(state, node->line,
                             "slice step must be a non-zero integer");
                         fig_value_free(&sv);
                         fig_value_free(&obj);
                         return fig_null();
                     }
-                    step = (int)sv.as.integer;
+                    step = (int)AS_INT(sv);
                 }
                 int start, stop;
                 if (step > 0) {
@@ -620,14 +654,14 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                 }
                 if (node->as.slice.start) {
                     FigValue sv = fig_eval(node->as.slice.start, state);
-                    if (sv.type != VAL_INT) {
+                    if (!IS_INT(sv)) {
                         fig_runtime_error(state, node->line,
                             "slice start must be integer");
                         fig_value_free(&sv);
                         fig_value_free(&obj);
                         return fig_null();
                     }
-                    start = (int)sv.as.integer;
+                    start = (int)AS_INT(sv);
                     if (start < 0) start += len;
                     if (step > 0) {
                         if (start < 0) start = 0;
@@ -639,14 +673,14 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                 }
                 if (node->as.slice.stop) {
                     FigValue sv = fig_eval(node->as.slice.stop, state);
-                    if (sv.type != VAL_INT) {
+                    if (!IS_INT(sv)) {
                         fig_runtime_error(state, node->line,
                             "slice stop must be integer");
                         fig_value_free(&sv);
                         fig_value_free(&obj);
                         return fig_null();
                     }
-                    stop = (int)sv.as.integer;
+                    stop = (int)AS_INT(sv);
                     if (stop < 0) stop += len;
                     if (step > 0) {
                         if (stop < 0) stop = 0;
@@ -660,28 +694,28 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                 if (step > 0) {
                     for (int i = start; i < stop; i += step)
                         fig_list_push(result,
-                                      fig_value_copy(obj.as.list->items[i]));
+                                      fig_value_copy(AS_LIST(obj)->items[i]));
                 } else {
                     for (int i = start; i > stop; i += step)
                         fig_list_push(result,
-                                      fig_value_copy(obj.as.list->items[i]));
+                                      fig_value_copy(AS_LIST(obj)->items[i]));
                 }
                 fig_value_free(&obj);
                 return fig_list(result);
             }
-            if (obj.type == VAL_STRING) {
-                int len = (int)strlen(obj.as.string);
+            if (IS_STRING(obj)) {
+                int len = (int)strlen(AS_STRING(obj));
                 int step = 1;
                 if (node->as.slice.step) {
                     FigValue sv = fig_eval(node->as.slice.step, state);
-                    if (sv.type != VAL_INT || sv.as.integer == 0) {
+                    if (!IS_INT(sv) || AS_INT(sv) == 0) {
                         fig_runtime_error(state, node->line,
                             "slice step must be a non-zero integer");
                         fig_value_free(&sv);
                         fig_value_free(&obj);
                         return fig_null();
                     }
-                    step = (int)sv.as.integer;
+                    step = (int)AS_INT(sv);
                 }
                 int start, stop;
                 if (step > 0) {
@@ -691,14 +725,14 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                 }
                 if (node->as.slice.start) {
                     FigValue sv = fig_eval(node->as.slice.start, state);
-                    if (sv.type != VAL_INT) {
+                    if (!IS_INT(sv)) {
                         fig_runtime_error(state, node->line,
                             "slice start must be integer");
                         fig_value_free(&sv);
                         fig_value_free(&obj);
                         return fig_null();
                     }
-                    start = (int)sv.as.integer;
+                    start = (int)AS_INT(sv);
                     if (start < 0) start += len;
                     if (step > 0) {
                         if (start < 0) start = 0;
@@ -710,14 +744,14 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                 }
                 if (node->as.slice.stop) {
                     FigValue sv = fig_eval(node->as.slice.stop, state);
-                    if (sv.type != VAL_INT) {
+                    if (!IS_INT(sv)) {
                         fig_runtime_error(state, node->line,
                             "slice stop must be integer");
                         fig_value_free(&sv);
                         fig_value_free(&obj);
                         return fig_null();
                     }
-                    stop = (int)sv.as.integer;
+                    stop = (int)AS_INT(sv);
                     if (stop < 0) stop += len;
                     if (step > 0) {
                         if (stop < 0) stop = 0;
@@ -727,7 +761,6 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                         if (stop >= len) stop = len - 1;
                     }
                 }
-                /* Build result string */
                 int cap = 16;
                 int rlen = 0;
                 char *buf = fig_alloc(cap);
@@ -737,7 +770,7 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                             cap *= 2;
                             buf = fig_realloc(buf, cap);
                         }
-                        buf[rlen++] = obj.as.string[i];
+                        buf[rlen++] = AS_STRING(obj)[i];
                     }
                 } else {
                     for (int i = start; i > stop; i += step) {
@@ -745,7 +778,7 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                             cap *= 2;
                             buf = fig_realloc(buf, cap);
                         }
-                        buf[rlen++] = obj.as.string[i];
+                        buf[rlen++] = AS_STRING(obj)[i];
                     }
                 }
                 buf[rlen] = '\0';
@@ -765,15 +798,15 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                 if (node->as.object.keys[i] == NULL) {
                     /* spread: ...expr */
                     FigValue spread = fig_eval(node->as.object.values[i]->as.spread.operand, state);
-                    if (spread.type != VAL_OBJECT) {
+                    if (!IS_OBJECT(spread)) {
                         fig_runtime_error(state, node->as.object.values[i]->line,
                             "spread operand must be an object");
                         fig_value_free(&spread);
                         return fig_object(obj);
                     }
-                    for (int j = 0; j < spread.as.object->count; j++) {
-                        fig_object_set(obj, spread.as.object->keys[j],
-                                       fig_value_copy(spread.as.object->values[j]));
+                    for (int j = 0; j < AS_OBJECT(spread)->count; j++) {
+                        fig_object_set(obj, AS_OBJECT(spread)->keys[j],
+                                       fig_value_copy(AS_OBJECT(spread)->values[j]));
                     }
                     fig_value_free(&spread);
                 } else {
@@ -785,28 +818,28 @@ FigValue fig_eval(FigNode *node, FigState *state) {
         }
         case NODE_DOT_ACCESS: {
             FigValue obj = fig_eval(node->as.dot.object, state);
-            if (obj.type == VAL_INSTANCE) {
-                FigValue *val = fig_object_get(obj.as.instance->fields,
+            if (IS_INSTANCE(obj)) {
+                FigValue *val = fig_object_get(AS_INSTANCE(obj)->fields,
                                                node->as.dot.name);
                 FigValue result = val ? fig_value_copy(*val) : fig_null();
                 fig_value_free(&obj);
                 return result;
             }
-            if (obj.type != VAL_OBJECT) {
+            if (!IS_OBJECT(obj)) {
                 fig_runtime_error(state, node->line, "cannot access property of non-object");
                 fig_value_free(&obj);
                 return fig_null();
             }
-            FigValue *val = fig_object_get(obj.as.object, node->as.dot.name);
+            FigValue *val = fig_object_get(AS_OBJECT(obj), node->as.dot.name);
             FigValue result = val ? fig_value_copy(*val) : fig_null();
             fig_value_free(&obj);
             return result;
         }
         case NODE_METHOD_CALL: {
             FigValue obj = fig_eval(node->as.method_call.object, state);
-            if (obj.type == VAL_OBJECT) {
+            if (IS_OBJECT(obj)) {
                 /* Look up method on object */
-                FigValue *fn_val = fig_object_get(obj.as.object,
+                FigValue *fn_val = fig_object_get(AS_OBJECT(obj),
                                                    node->as.method_call.name);
                 if (!fn_val) {
                     fig_runtime_error(state, node->line,
@@ -822,7 +855,7 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                 for (int i = 0; i < raw_argc; i++) {
                     if (node->as.method_call.args[i]->type == NODE_SPREAD) {
                         FigValue spread = fig_eval(node->as.method_call.args[i]->as.spread.operand, state);
-                        if (spread.type != VAL_LIST) {
+                        if (!IS_LIST(spread)) {
                             fig_runtime_error(state, node->as.method_call.args[i]->line,
                                 "spread argument must be a list");
                             fig_value_free(&spread);
@@ -830,9 +863,9 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                             fig_free(args); fig_value_free(&obj);
                             return fig_null();
                         }
-                        for (int j = 0; j < spread.as.list->count; j++) {
+                        for (int j = 0; j < AS_LIST(spread)->count; j++) {
                             if (argc >= mcap) { mcap *= 2; args = fig_realloc(args, sizeof(FigValue) * mcap); }
-                            args[argc++] = fig_value_copy(spread.as.list->items[j]);
+                            args[argc++] = fig_value_copy(AS_LIST(spread)->items[j]);
                         }
                         fig_value_free(&spread);
                     } else {
@@ -841,11 +874,11 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                     }
                 }
                 FigValue result;
-                if (fn_val->type == VAL_NATIVE_FN) {
-                    FigNativeFunc *nf = fn_val->as.native_fn;
+                if (IS_NATIVE_FN(*fn_val)) {
+                    FigNativeFunc *nf = AS_NATIVE_FN(*fn_val);
                     result = nf->fn(args, argc, state, nf->udata);
-                } else if (fn_val->type == VAL_FUNCTION) {
-                    result = fig_call_function_args(fn_val->as.function,
+                } else if (IS_FUNCTION(*fn_val)) {
+                    result = fig_call_function_args(AS_FUNCTION(*fn_val),
                                                     args, argc,
                                                     node->line, state);
                 } else {
@@ -861,13 +894,13 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                 fig_value_free(&obj);
                 return result;
             }
-            if (obj.type != VAL_INSTANCE) {
+            if (!IS_INSTANCE(obj)) {
                 fig_runtime_error(state, node->line,
                     "cannot call method on non-instance");
                 fig_value_free(&obj);
                 return fig_null();
             }
-            FigInstance *inst = obj.as.instance;
+            FigInstance *inst = AS_INSTANCE(obj);
             FigStructDef *def = inst->def;
             FigNode *method = NULL;
             for (int i = 0; i < def->method_count; i++) {
@@ -891,7 +924,7 @@ FigValue fig_eval(FigNode *node, FigState *state) {
             for (int i = 0; i < raw_argc2; i++) {
                 if (node->as.method_call.args[i]->type == NODE_SPREAD) {
                     FigValue spread = fig_eval(node->as.method_call.args[i]->as.spread.operand, state);
-                    if (spread.type != VAL_LIST) {
+                    if (!IS_LIST(spread)) {
                         fig_runtime_error(state, node->as.method_call.args[i]->line,
                             "spread argument must be a list");
                         fig_value_free(&spread);
@@ -899,9 +932,9 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                         fig_free(args); fig_value_free(&obj);
                         return fig_null();
                     }
-                    for (int j = 0; j < spread.as.list->count; j++) {
+                    for (int j = 0; j < AS_LIST(spread)->count; j++) {
                         if (argc >= mcap2) { mcap2 *= 2; args = fig_realloc(args, sizeof(FigValue) * mcap2); }
-                        args[argc++] = fig_value_copy(spread.as.list->items[j]);
+                        args[argc++] = fig_value_copy(AS_LIST(spread)->items[j]);
                     }
                     fig_value_free(&spread);
                 } else {
@@ -977,7 +1010,8 @@ FigValue fig_eval(FigNode *node, FigState *state) {
             int total_patterns = 0;
             for (int i = 0; i < ac; i++)
                 total_patterns += node->as.match_stmt.arms[i].pattern_count;
-            FigValue *all_pats = fig_alloc(sizeof(FigValue) * (total_patterns > 0 ? total_patterns : 1));
+            size_t match_mark = fig_arena_save();
+            FigValue *all_pats = fig_arena_alloc(sizeof(FigValue) * (total_patterns > 0 ? total_patterns : 1));
             int pidx = 0;
             for (int i = 0; i < ac; i++) {
                 for (int j = 0; j < node->as.match_stmt.arms[i].pattern_count; j++) {
@@ -988,7 +1022,7 @@ FigValue fig_eval(FigNode *node, FigState *state) {
                             fig_runtime_error(state, node->line,
                                 "duplicate pattern in match");
                             for (int f = 0; f <= pidx; f++) fig_value_free(&all_pats[f]);
-                            fig_free(all_pats);
+                            fig_arena_restore(match_mark);
                             fig_value_free(&subject);
                             return fig_null();
                         }
@@ -1020,17 +1054,17 @@ FigValue fig_eval(FigNode *node, FigState *state) {
             }
 
             for (int i = 0; i < total_patterns; i++) fig_value_free(&all_pats[i]);
-            fig_free(all_pats);
+            fig_arena_restore(match_mark);
             fig_value_free(&subject);
             return result;
         }
         case NODE_AWAIT: {
             FigValue operand = fig_eval(node->as.await_expr.expr, state);
-            if (operand.type != VAL_FUTURE) {
+            if (!IS_FUTURE(operand)) {
                 /* Non-future: return as-is (sync interop) */
                 return operand;
             }
-            FigFuture *fut = operand.as.future;
+            FigFuture *fut = AS_FUTURE(operand);
             /* If already resolved, return value immediately */
             if (fut->state == FUTURE_RESOLVED) {
                 FigValue result = fig_value_copy(fut->value);
@@ -1107,8 +1141,8 @@ FigValue fig_eval(FigNode *node, FigState *state) {
             }
             /* spawn expr — evaluate and start if it returns a future */
             FigValue val = fig_eval(child, state);
-            if (val.type == VAL_FUTURE) {
-                FigFuture *fut = val.as.future;
+            if (IS_FUTURE(val)) {
+                FigFuture *fut = AS_FUTURE(val);
                 if (fut->state == FUTURE_PENDING) {
                     if (!state->loop) {
                         state->loop = fig_loop_create();
@@ -1120,7 +1154,7 @@ FigValue fig_eval(FigNode *node, FigState *state) {
         }
         case NODE_COALESCE: {
             FigValue left = fig_eval(node->as.coalesce.left, state);
-            if (left.type != VAL_NULL) return left;
+            if (!IS_NULL(left)) return left;
             fig_value_free(&left);
             return fig_eval(node->as.coalesce.right, state);
         }
@@ -1149,36 +1183,36 @@ static FigValue *resolve_mutable(FigNode *node, FigState *state, int line) {
     if (node->type == NODE_DOT_ACCESS) {
         FigValue *parent = resolve_mutable(node->as.dot.object, state, line);
         if (!parent) return NULL;
-        if (parent->type == VAL_INSTANCE) {
-            FigValue *val = fig_object_get(parent->as.instance->fields, node->as.dot.name);
+        if (IS_INSTANCE(*parent)) {
+            FigValue *val = fig_object_get(AS_INSTANCE(*parent)->fields, node->as.dot.name);
             if (!val) {
                 /* Auto-create field on instance for assignment */
-                fig_object_set(parent->as.instance->fields, node->as.dot.name, fig_null());
-                return fig_object_get(parent->as.instance->fields, node->as.dot.name);
+                fig_object_set(AS_INSTANCE(*parent)->fields, node->as.dot.name, fig_null());
+                return fig_object_get(AS_INSTANCE(*parent)->fields, node->as.dot.name);
             }
             return val;
         }
-        if (parent->type != VAL_OBJECT) {
+        if (!IS_OBJECT(*parent)) {
             fig_runtime_error(state, line, "cannot access property of non-object");
             return NULL;
         }
         /* For dot assign on new property, we need to return the object pointer itself */
-        return fig_object_get(parent->as.object, node->as.dot.name);
+        return fig_object_get(AS_OBJECT(*parent), node->as.dot.name);
     }
     if (node->type == NODE_INDEX) {
         FigValue *parent = resolve_mutable(node->as.index.object, state, line);
         if (!parent) return NULL;
         FigValue idx = fig_eval(node->as.index.index, state);
-        if (parent->type == VAL_LIST && idx.type == VAL_INT) {
-            int k = (int)idx.as.integer;
-            if (k < 0 || k >= parent->as.list->count) {
+        if (IS_LIST(*parent) && IS_INT(idx)) {
+            int k = (int)AS_INT(idx);
+            if (k < 0 || k >= AS_LIST(*parent)->count) {
                 fig_runtime_error(state, line, "index %d out of range", k);
                 return NULL;
             }
-            return &parent->as.list->items[k];
+            return &AS_LIST(*parent)->items[k];
         }
-        if (parent->type == VAL_OBJECT && idx.type == VAL_STRING) {
-            FigValue *v = fig_object_get(parent->as.object, idx.as.string);
+        if (IS_OBJECT(*parent) && IS_STRING(idx)) {
+            FigValue *v = fig_object_get(AS_OBJECT(*parent), AS_STRING(idx));
             fig_value_free(&idx);
             return v;
         }
@@ -1197,30 +1231,45 @@ static FigValue apply_compound_op(FigTokenType op, FigValue *cur, FigValue rhs,
     if (op == TK_EQ) return rhs;
 
     /* String concatenation for += */
-    if (op == TK_PLUS_EQ && (cur->type == VAL_STRING || rhs.type == VAL_STRING)) {
-        char *ls = fig_value_tostring(*cur);
-        char *rs = fig_value_tostring(rhs);
-        char *result = fig_str_concat(ls, rs);
-        fig_free(ls);
-        fig_free(rs);
+    if (op == TK_PLUS_EQ && (IS_STRING(*cur) || IS_STRING(rhs))) {
+        size_t mark = fig_arena_save();
+        char *ls, *rs;
+        if (IS_STRING(*cur)) {
+            ls = AS_STRING(*cur);
+        } else {
+            ls = fig_value_tostring(*cur);
+        }
+        if (IS_STRING(rhs)) {
+            rs = AS_STRING(rhs);
+        } else {
+            rs = fig_value_tostring(rhs);
+        }
+        size_t la = strlen(ls);
+        size_t ra = strlen(rs);
+        char *result = fig_arena_alloc(la + ra + 1);
+        memcpy(result, ls, la);
+        memcpy(result + la, rs, ra);
+        result[la + ra] = '\0';
+        if (!IS_STRING(*cur)) fig_free(ls);
+        if (!IS_STRING(rhs)) fig_free(rs);
         fig_value_free(&rhs);
         FigValue sv = fig_string(result);
-        fig_free(result);
+        fig_arena_restore(mark);
         return sv;
     }
 
-    if ((cur->type != VAL_INT && cur->type != VAL_FLOAT) ||
-        (rhs.type != VAL_INT && rhs.type != VAL_FLOAT)) {
+    if ((!IS_INT(*cur) && !IS_DOUBLE(*cur)) ||
+        (!IS_INT(rhs) && !IS_DOUBLE(rhs))) {
         fig_runtime_error(state, line, "compound assignment requires numeric values");
         fig_value_free(&rhs);
         return fig_null();
     }
 
-    int use_float = (cur->type == VAL_FLOAT || rhs.type == VAL_FLOAT);
-    fig_Number lf = (cur->type == VAL_FLOAT) ? cur->as.number : (fig_Number)cur->as.integer;
-    fig_Number rf = (rhs.type == VAL_FLOAT) ? rhs.as.number : (fig_Number)rhs.as.integer;
-    fig_Integer li = (cur->type == VAL_INT) ? cur->as.integer : (fig_Integer)cur->as.number;
-    fig_Integer ri = (rhs.type == VAL_INT) ? rhs.as.integer : (fig_Integer)rhs.as.number;
+    int use_float = (IS_DOUBLE(*cur) || IS_DOUBLE(rhs));
+    fig_Number lf = IS_DOUBLE(*cur) ? AS_DOUBLE(*cur) : (fig_Number)AS_INT(*cur);
+    fig_Number rf = IS_DOUBLE(rhs) ? AS_DOUBLE(rhs) : (fig_Number)AS_INT(rhs);
+    fig_Integer li = IS_INT(*cur) ? AS_INT(*cur) : (fig_Integer)AS_DOUBLE(*cur);
+    fig_Integer ri = IS_INT(rhs) ? AS_INT(rhs) : (fig_Integer)AS_DOUBLE(rhs);
     fig_value_free(&rhs);
     switch (op) {
         case TK_PLUS_EQ:
@@ -1246,12 +1295,12 @@ static int destructure_bind(FigNode *pattern, FigValue val,
         return 0;
     }
     if (pattern->type == NODE_DESTR_LIST) {
-        if (val.type != VAL_LIST) {
+        if (!IS_LIST(val)) {
             fig_runtime_error(state, line,
                 "list destructuring requires a list value");
             return FIG_EXEC_ERROR;
         }
-        FigList *list = val.as.list;
+        FigList *list = AS_LIST(val);
         int count = pattern->as.destr_list.count;
         for (int i = 0; i < count; i++) {
             FigValue elem = (i < list->count)
@@ -1272,13 +1321,13 @@ static int destructure_bind(FigNode *pattern, FigValue val,
         return 0;
     }
     if (pattern->type == NODE_DESTR_OBJ) {
-        if (val.type != VAL_OBJECT && val.type != VAL_INSTANCE) {
+        if (!IS_OBJECT(val) && !IS_INSTANCE(val)) {
             fig_runtime_error(state, line,
                 "object destructuring requires an object or instance");
             return FIG_EXEC_ERROR;
         }
-        FigObject *obj = (val.type == VAL_INSTANCE)
-            ? val.as.instance->fields : val.as.object;
+        FigObject *obj = IS_INSTANCE(val)
+            ? AS_INSTANCE(val)->fields : AS_OBJECT(val);
         int count = pattern->as.destr_obj.count;
         for (int i = 0; i < count; i++) {
             FigValue *found = fig_object_get(obj,
@@ -1354,10 +1403,12 @@ int fig_exec_statement(FigNode *node, FigState *state) {
         case NODE_INCDEC: {
             FigValue *cur = resolve_mutable(node->as.incdec.target, state, node->line);
             if (!cur) return 0;
-            if (cur->type == VAL_INT) {
-                cur->as.integer += (node->as.incdec.op == TK_PLUSPLUS) ? 1 : -1;
-            } else if (cur->type == VAL_FLOAT) {
-                cur->as.number += (node->as.incdec.op == TK_PLUSPLUS) ? 1.0 : -1.0;
+            if (IS_INT(*cur)) {
+                fig_Integer delta = (node->as.incdec.op == TK_PLUSPLUS) ? 1 : -1;
+                *cur = fig_int(AS_INT(*cur) + delta);
+            } else if (IS_DOUBLE(*cur)) {
+                double delta = (node->as.incdec.op == TK_PLUSPLUS) ? 1.0 : -1.0;
+                *cur = fig_float(AS_DOUBLE(*cur) + delta);
             } else {
                 fig_runtime_error(state, node->line, "++/-- requires numeric value");
             }
@@ -1380,6 +1431,7 @@ int fig_exec_statement(FigNode *node, FigState *state) {
         }
         case NODE_STRUCT_DECL: {
             FigStructDef *def = fig_alloc(sizeof(FigStructDef));
+            def->obj_type = OBJ_STRUCT_DEF;
             def->name = fig_strdup(node->as.struct_decl.name);
             def->field_count = node->as.struct_decl.field_count;
             def->field_names = fig_alloc(sizeof(char*) * (def->field_count > 0 ? def->field_count : 1));
@@ -1409,8 +1461,8 @@ int fig_exec_statement(FigNode *node, FigState *state) {
 
                 if (node->as.enum_decl.variant_values[i]) {
                     val = fig_eval(node->as.enum_decl.variant_values[i], state);
-                    if (val.type == VAL_INT) {
-                        auto_val = val.as.integer + 1;
+                    if (IS_INT(val)) {
+                        auto_val = AS_INT(val) + 1;
                     }
                 } else {
                     val = fig_int(auto_val);
@@ -1438,7 +1490,7 @@ int fig_exec_statement(FigNode *node, FigState *state) {
                 /* Builtin module: use ident */
                 mod = fig_module_load(node->as.use_stmt.name, state);
             }
-            if (mod.type == VAL_NULL) {
+            if (IS_NULL(mod)) {
                 fig_runtime_error(state, node->line,
                     "unknown module '%s'", node->as.use_stmt.name);
                 return FIG_EXEC_ERROR;
@@ -1487,17 +1539,17 @@ int fig_exec_statement(FigNode *node, FigState *state) {
                 for (int i = depth - 1; i >= 0; i--) {
                     if (chain[i]->type == NODE_INDEX) {
                         FigValue ci = fig_eval(chain[i]->as.index.index, state);
-                        if (target->type == VAL_LIST && ci.type == VAL_INT) {
-                            int k = (int)ci.as.integer;
-                            if (k < 0) k += target->as.list->count;
-                            if (k < 0 || k >= target->as.list->count) {
-                                fig_runtime_error(state, node->line, "index %d out of range", (int)ci.as.integer);
+                        if (IS_LIST(*target) && IS_INT(ci)) {
+                            int k = (int)AS_INT(ci);
+                            if (k < 0) k += AS_LIST(*target)->count;
+                            if (k < 0 || k >= AS_LIST(*target)->count) {
+                                fig_runtime_error(state, node->line, "index %d out of range", (int)AS_INT(ci));
                                 fig_value_free(&idx_val);
                                 return 0;
                             }
-                            target = &target->as.list->items[k];
-                        } else if (target->type == VAL_OBJECT && ci.type == VAL_STRING) {
-                            target = fig_object_get(target->as.object, ci.as.string);
+                            target = &AS_LIST(*target)->items[k];
+                        } else if (IS_OBJECT(*target) && IS_STRING(ci)) {
+                            target = fig_object_get(AS_OBJECT(*target), AS_STRING(ci));
                             fig_value_free(&ci);
                             if (!target) {
                                 fig_runtime_error(state, node->line, "undefined property");
@@ -1511,10 +1563,10 @@ int fig_exec_statement(FigNode *node, FigState *state) {
                             return 0;
                         }
                     } else { /* NODE_DOT_ACCESS */
-                        if (target->type == VAL_INSTANCE) {
-                            target = fig_object_get(target->as.instance->fields, chain[i]->as.dot.name);
-                        } else if (target->type == VAL_OBJECT) {
-                            target = fig_object_get(target->as.object, chain[i]->as.dot.name);
+                        if (IS_INSTANCE(*target)) {
+                            target = fig_object_get(AS_INSTANCE(*target)->fields, chain[i]->as.dot.name);
+                        } else if (IS_OBJECT(*target)) {
+                            target = fig_object_get(AS_OBJECT(*target), chain[i]->as.dot.name);
                         } else {
                             fig_runtime_error(state, node->line, "cannot access property of non-object");
                             fig_value_free(&idx_val);
@@ -1537,32 +1589,32 @@ int fig_exec_statement(FigNode *node, FigState *state) {
 
             FigValue rhs_val = fig_eval(node->as.index_assign.value, state);
 
-            if (target->type == VAL_LIST) {
-                if (idx_val.type != VAL_INT) {
+            if (IS_LIST(*target)) {
+                if (!IS_INT(idx_val)) {
                     fig_runtime_error(state, node->line, "list index must be integer");
                     fig_value_free(&idx_val);
                     fig_value_free(&rhs_val);
                     return 0;
                 }
-                int idx = (int)idx_val.as.integer;
-                if (idx < 0) idx += target->as.list->count;
-                if (idx < 0 || idx >= target->as.list->count) {
-                    fig_runtime_error(state, node->line, "list index %d out of range (size %d)", (int)idx_val.as.integer, target->as.list->count);
+                int idx = (int)AS_INT(idx_val);
+                if (idx < 0) idx += AS_LIST(*target)->count;
+                if (idx < 0 || idx >= AS_LIST(*target)->count) {
+                    fig_runtime_error(state, node->line, "list index %d out of range (size %d)", (int)AS_INT(idx_val), AS_LIST(*target)->count);
                     fig_value_free(&rhs_val);
                     return 0;
                 }
                 FigValue new_val = apply_compound_op(node->as.index_assign.op,
-                    &target->as.list->items[idx], rhs_val, state, node->line);
-                fig_value_free(&target->as.list->items[idx]);
-                target->as.list->items[idx] = new_val;
-            } else if (target->type == VAL_OBJECT) {
-                if (idx_val.type != VAL_STRING) {
+                    &AS_LIST(*target)->items[idx], rhs_val, state, node->line);
+                fig_value_free(&AS_LIST(*target)->items[idx]);
+                AS_LIST(*target)->items[idx] = new_val;
+            } else if (IS_OBJECT(*target)) {
+                if (!IS_STRING(idx_val)) {
                     fig_runtime_error(state, node->line, "object key must be string");
                     fig_value_free(&idx_val);
                     fig_value_free(&rhs_val);
                     return 0;
                 }
-                FigValue *existing = fig_object_get(target->as.object, idx_val.as.string);
+                FigValue *existing = fig_object_get(AS_OBJECT(*target), AS_STRING(idx_val));
                 if (node->as.index_assign.op != TK_EQ && !existing) {
                     fig_runtime_error(state, node->line, "undefined property for compound assignment");
                     fig_value_free(&idx_val);
@@ -1572,7 +1624,7 @@ int fig_exec_statement(FigNode *node, FigState *state) {
                 FigValue new_val = existing ?
                     apply_compound_op(node->as.index_assign.op, existing, rhs_val, state, node->line) :
                     rhs_val;
-                fig_object_set(target->as.object, idx_val.as.string, new_val);
+                fig_object_set(AS_OBJECT(*target), AS_STRING(idx_val), new_val);
                 fig_value_free(&idx_val);
             } else {
                 fig_runtime_error(state, node->line, "cannot index this value for assignment");
@@ -1587,10 +1639,10 @@ int fig_exec_statement(FigNode *node, FigState *state) {
                 return 0;
             }
             FigObject *obj_fields = NULL;
-            if (target->type == VAL_OBJECT) {
-                obj_fields = target->as.object;
-            } else if (target->type == VAL_INSTANCE) {
-                obj_fields = target->as.instance->fields;
+            if (IS_OBJECT(*target)) {
+                obj_fields = AS_OBJECT(*target);
+            } else if (IS_INSTANCE(*target)) {
+                obj_fields = AS_INSTANCE(*target)->fields;
             } else {
                 fig_runtime_error(state, node->line, "cannot set property on non-object");
                 return 0;
@@ -1727,19 +1779,19 @@ int fig_exec_statement(FigNode *node, FigState *state) {
         }
         case NODE_FOR_IN: {
             FigValue iter = fig_eval(node->as.for_in_stmt.iterable, state);
-            if (iter.type != VAL_LIST) {
+            if (!IS_LIST(iter)) {
                 fig_runtime_error(state, node->line, "for-in requires a list");
                 fig_value_free(&iter);
                 return FIG_EXEC_ERROR;
             }
-            FigList *list = iter.as.list;
+            FigList *list = AS_LIST(iter);
             int count = list->count;
             for (int i = 0; i < count; i++) {
                 fig_state_push_scope(state);
                 FigValue elem = fig_value_copy(list->items[i]);
                 if (node->as.for_in_stmt.var_name2) {
                     /* Two-variable for-in: destructure [a, b] pairs */
-                    if (elem.type != VAL_LIST || elem.as.list->count < 2) {
+                    if (!IS_LIST(elem) || AS_LIST(elem)->count < 2) {
                         fig_runtime_error(state, node->line,
                             "for-in with two variables requires list of pairs");
                         fig_value_free(&elem);
@@ -1747,8 +1799,8 @@ int fig_exec_statement(FigNode *node, FigState *state) {
                         fig_value_free(&iter);
                         return FIG_EXEC_ERROR;
                     }
-                    FigValue v1 = fig_value_copy(elem.as.list->items[0]);
-                    FigValue v2 = fig_value_copy(elem.as.list->items[1]);
+                    FigValue v1 = fig_value_copy(AS_LIST(elem)->items[0]);
+                    FigValue v2 = fig_value_copy(AS_LIST(elem)->items[1]);
                     fig_state_declare(state, node->as.for_in_stmt.var_name, v1);
                     fig_state_declare(state, node->as.for_in_stmt.var_name2, v2);
                     fig_value_free(&elem);
@@ -1790,7 +1842,8 @@ int fig_exec_statement(FigNode *node, FigState *state) {
             int total_patterns = 0;
             for (int i = 0; i < ac; i++)
                 total_patterns += node->as.match_stmt.arms[i].pattern_count;
-            FigValue *all_pats = fig_alloc(sizeof(FigValue) * (total_patterns > 0 ? total_patterns : 1));
+            size_t match_mark2 = fig_arena_save();
+            FigValue *all_pats = fig_arena_alloc(sizeof(FigValue) * (total_patterns > 0 ? total_patterns : 1));
             int pidx = 0;
             for (int i = 0; i < ac; i++) {
                 for (int j = 0; j < node->as.match_stmt.arms[i].pattern_count; j++) {
@@ -1801,7 +1854,7 @@ int fig_exec_statement(FigNode *node, FigState *state) {
                             fig_runtime_error(state, node->line,
                                 "duplicate pattern in match");
                             for (int f = 0; f <= pidx; f++) fig_value_free(&all_pats[f]);
-                            fig_free(all_pats);
+                            fig_arena_restore(match_mark2);
                             fig_value_free(&subject);
                             return FIG_EXEC_ERROR;
                         }
@@ -1837,7 +1890,7 @@ int fig_exec_statement(FigNode *node, FigState *state) {
             (void)found;
 
             for (int i = 0; i < total_patterns; i++) fig_value_free(&all_pats[i]);
-            fig_free(all_pats);
+            fig_arena_restore(match_mark2);
             fig_value_free(&subject);
             return result;
         }
@@ -1858,14 +1911,14 @@ int fig_exec_statement(FigNode *node, FigState *state) {
             FigFuture **futures = fig_alloc(sizeof(FigFuture *) * bc);
             for (int i = 0; i < bc; i++) {
                 FigValue v = fig_eval(node->as.select_stmt.branches[i].expr, state);
-                if (v.type != VAL_FUTURE) {
+                if (!IS_FUTURE(v)) {
                     /* Already resolved: wrap in a resolved future */
                     FigFuture *f = fig_future_create();
                     f->state = FUTURE_RESOLVED;
                     f->value = v;
                     futures[i] = f;
                 } else {
-                    futures[i] = v.as.future;
+                    futures[i] = AS_FUTURE(v);
                     fig_future_ref(futures[i]);
                     fig_value_free(&v);
                     if (futures[i]->state == FUTURE_PENDING) {

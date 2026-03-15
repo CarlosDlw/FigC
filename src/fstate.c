@@ -11,7 +11,7 @@
 void fig_state_init(FigState *state) {
     state->var_count = 0;
     state->scope_depth = 0;
-    state->return_value.type = VAL_NULL;
+    state->return_value = FIG_VAL_NULL;
     state->had_error = 0;
     state->suppress_errors = 0;
     state->try_depth = 0;

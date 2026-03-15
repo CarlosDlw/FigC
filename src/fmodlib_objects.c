@@ -57,11 +57,11 @@ static FigValue call_callback(FigFunction *fn, FigValue *args, int argc,
 static FigValue obj_keys(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.keys(obj) expects an object");
         return fig_null();
     }
-    FigObject *obj = args[0].as.object;
+    FigObject *obj = AS_OBJECT(args[0]);
     FigList *list = fig_list_new();
     for (int i = 0; i < obj->count; i++) {
         fig_list_push(list, fig_string(obj->keys[i]));
@@ -73,11 +73,11 @@ static FigValue obj_keys(FigValue *args, int argc,
 static FigValue obj_values(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.values(obj) expects an object");
         return fig_null();
     }
-    FigObject *obj = args[0].as.object;
+    FigObject *obj = AS_OBJECT(args[0]);
     FigList *list = fig_list_new();
     for (int i = 0; i < obj->count; i++) {
         fig_list_push(list, fig_value_copy(obj->values[i]));
@@ -89,11 +89,11 @@ static FigValue obj_values(FigValue *args, int argc,
 static FigValue obj_entries(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.entries(obj) expects an object");
         return fig_null();
     }
-    FigObject *obj = args[0].as.object;
+    FigObject *obj = AS_OBJECT(args[0]);
     FigList *list = fig_list_new();
     for (int i = 0; i < obj->count; i++) {
         FigList *pair = fig_list_new();
@@ -108,22 +108,22 @@ static FigValue obj_entries(FigValue *args, int argc,
 static FigValue obj_len(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.len(obj) expects an object");
         return fig_null();
     }
-    return fig_int(args[0].as.object->count);
+    return fig_int(AS_OBJECT(args[0])->count);
 }
 
 /* objects.has(obj, key) → bool */
 static FigValue obj_has(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "objects.has(obj, key) expects an object and a string");
         return fig_null();
     }
-    FigValue *val = fig_object_get(args[0].as.object, args[1].as.string);
+    FigValue *val = fig_object_get(AS_OBJECT(args[0]), AS_STRING(args[1]));
     return fig_bool(val != NULL);
 }
 
@@ -131,11 +131,11 @@ static FigValue obj_has(FigValue *args, int argc,
 static FigValue obj_get(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "objects.get(obj, key) expects an object and a string");
         return fig_null();
     }
-    FigValue *val = fig_object_get(args[0].as.object, args[1].as.string);
+    FigValue *val = fig_object_get(AS_OBJECT(args[0]), AS_STRING(args[1]));
     if (val) return fig_value_copy(*val);
     if (argc >= 3) return fig_value_copy(args[2]);
     return fig_null();
@@ -145,11 +145,11 @@ static FigValue obj_get(FigValue *args, int argc,
 static FigValue obj_isEmpty(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.isEmpty(obj) expects an object");
         return fig_null();
     }
-    return fig_bool(args[0].as.object->count == 0);
+    return fig_bool(AS_OBJECT(args[0])->count == 0);
 }
 
 /* ================================================================
@@ -160,16 +160,16 @@ static FigValue obj_isEmpty(FigValue *args, int argc,
 static FigValue obj_set(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_OBJECT || args[1].type != VAL_STRING) {
+    if (argc < 3 || !IS_OBJECT(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "objects.set(obj, key, value) expects an object, a string, and a value");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
+    FigObject *src = AS_OBJECT(args[0]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < src->count; i++) {
         fig_object_set(result, src->keys[i], fig_value_copy(src->values[i]));
     }
-    fig_object_set(result, args[1].as.string, fig_value_copy(args[2]));
+    fig_object_set(result, AS_STRING(args[1]), fig_value_copy(args[2]));
     return fig_object(result);
 }
 
@@ -177,12 +177,12 @@ static FigValue obj_set(FigValue *args, int argc,
 static FigValue obj_remove(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "objects.remove(obj, key) expects an object and a string");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    const char *key = args[1].as.string;
+    FigObject *src = AS_OBJECT(args[0]);
+    const char *key = AS_STRING(args[1]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < src->count; i++) {
         if (strcmp(src->keys[i], key) != 0) {
@@ -196,7 +196,7 @@ static FigValue obj_remove(FigValue *args, int argc,
 static FigValue obj_clear(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.clear(obj) expects an object");
         return fig_null();
     }
@@ -211,12 +211,12 @@ static FigValue obj_clear(FigValue *args, int argc,
 static FigValue obj_merge(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_OBJECT) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_OBJECT(args[1])) {
         fig_runtime_error(state, 0, "objects.merge(a, b) expects two objects");
         return fig_null();
     }
-    FigObject *a = args[0].as.object;
-    FigObject *b = args[1].as.object;
+    FigObject *a = AS_OBJECT(args[0]);
+    FigObject *b = AS_OBJECT(args[1]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < a->count; i++) {
         fig_object_set(result, a->keys[i], fig_value_copy(a->values[i]));
@@ -231,18 +231,18 @@ static FigValue obj_merge(FigValue *args, int argc,
 static FigValue obj_pick(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "objects.pick(obj, keys) expects an object and a list");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigList *keys = args[1].as.list;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigList *keys = AS_LIST(args[1]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < keys->count; i++) {
-        if (keys->items[i].type != VAL_STRING) continue;
-        FigValue *val = fig_object_get(src, keys->items[i].as.string);
+        if (!IS_STRING(keys->items[i])) continue;
+        FigValue *val = fig_object_get(src, AS_STRING(keys->items[i]));
         if (val) {
-            fig_object_set(result, keys->items[i].as.string, fig_value_copy(*val));
+            fig_object_set(result, AS_STRING(keys->items[i]), fig_value_copy(*val));
         }
     }
     return fig_object(result);
@@ -252,18 +252,18 @@ static FigValue obj_pick(FigValue *args, int argc,
 static FigValue obj_omit(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "objects.omit(obj, keys) expects an object and a list");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigList *keys = args[1].as.list;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigList *keys = AS_LIST(args[1]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < src->count; i++) {
         int skip = 0;
         for (int j = 0; j < keys->count; j++) {
-            if (keys->items[j].type == VAL_STRING &&
-                strcmp(src->keys[i], keys->items[j].as.string) == 0) {
+            if (IS_STRING(keys->items[j]) &&
+                strcmp(src->keys[i], AS_STRING(keys->items[j])) == 0) {
                 skip = 1;
                 break;
             }
@@ -279,12 +279,12 @@ static FigValue obj_omit(FigValue *args, int argc,
 static FigValue obj_map(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.map(obj, fn) expects an object and a function");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[2];
@@ -302,12 +302,12 @@ static FigValue obj_map(FigValue *args, int argc,
 static FigValue obj_filter(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.filter(obj, fn) expects an object and a function");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[2];
@@ -328,12 +328,12 @@ static FigValue obj_filter(FigValue *args, int argc,
 static FigValue obj_forEach(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.forEach(obj, fn) expects an object and a function");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[2];
         cb_args[0] = fig_string(src->keys[i]);
@@ -350,12 +350,12 @@ static FigValue obj_forEach(FigValue *args, int argc,
 static FigValue obj_reduce(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 3 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.reduce(obj, fn, initial) expects an object, a function, and an initial value");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     FigValue acc = fig_value_copy(args[2]);
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[3];
@@ -374,19 +374,19 @@ static FigValue obj_reduce(FigValue *args, int argc,
 static FigValue obj_mapKeys(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.mapKeys(obj, fn) expects an object and a function");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[1];
         cb_args[0] = fig_string(src->keys[i]);
         FigValue new_key = call_callback(fn, cb_args, 1, state);
-        if (new_key.type == VAL_STRING) {
-            fig_object_set(result, new_key.as.string, fig_value_copy(src->values[i]));
+        if (IS_STRING(new_key)) {
+            fig_object_set(result, AS_STRING(new_key), fig_value_copy(src->values[i]));
         }
         fig_value_free(&new_key);
         fig_value_free(&cb_args[0]);
@@ -402,17 +402,17 @@ static FigValue obj_mapKeys(FigValue *args, int argc,
 static FigValue obj_fromEntries(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "objects.fromEntries(entries) expects a list of [key, value] pairs");
         return fig_null();
     }
-    FigList *entries = args[0].as.list;
+    FigList *entries = AS_LIST(args[0]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < entries->count; i++) {
-        if (entries->items[i].type != VAL_LIST) continue;
-        FigList *pair = entries->items[i].as.list;
-        if (pair->count < 2 || pair->items[0].type != VAL_STRING) continue;
-        fig_object_set(result, pair->items[0].as.string, fig_value_copy(pair->items[1]));
+        if (!IS_LIST(entries->items[i])) continue;
+        FigList *pair = AS_LIST(entries->items[i]);
+        if (pair->count < 2 || !IS_STRING(pair->items[0])) continue;
+        fig_object_set(result, AS_STRING(pair->items[0]), fig_value_copy(pair->items[1]));
     }
     return fig_object(result);
 }
@@ -427,7 +427,7 @@ static FigValue obj_toList(FigValue *args, int argc,
 static FigValue obj_toString(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.toString(obj) expects an object");
         return fig_null();
     }
@@ -445,12 +445,12 @@ static FigValue obj_toString(FigValue *args, int argc,
 static FigValue obj_equals(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_OBJECT) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_OBJECT(args[1])) {
         fig_runtime_error(state, 0, "objects.equals(a, b) expects two objects");
         return fig_null();
     }
-    FigObject *a = args[0].as.object;
-    FigObject *b = args[1].as.object;
+    FigObject *a = AS_OBJECT(args[0]);
+    FigObject *b = AS_OBJECT(args[1]);
     if (a->count != b->count) return fig_bool(0);
     for (int i = 0; i < a->count; i++) {
         FigValue *bval = fig_object_get(b, a->keys[i]);
@@ -464,11 +464,11 @@ static FigValue obj_equals(FigValue *args, int argc,
 static FigValue obj_contains(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT) {
+    if (argc < 2 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.contains(obj, value) expects an object and a value");
         return fig_null();
     }
-    FigObject *obj = args[0].as.object;
+    FigObject *obj = AS_OBJECT(args[0]);
     for (int i = 0; i < obj->count; i++) {
         if (fig_values_equal(&obj->values[i], &args[1])) return fig_bool(1);
     }
@@ -480,7 +480,7 @@ static FigValue obj_isObject(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata; (void)state;
     if (argc < 1) return fig_bool(0);
-    return fig_bool(args[0].type == VAL_OBJECT);
+    return fig_bool(IS_OBJECT(args[0]));
 }
 
 /* ================================================================
@@ -491,11 +491,11 @@ static FigValue obj_isObject(FigValue *args, int argc,
 static FigValue obj_copy(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.copy(obj) expects an object");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
+    FigObject *src = AS_OBJECT(args[0]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < src->count; i++) {
         fig_object_set(result, src->keys[i], fig_value_copy(src->values[i]));
@@ -507,7 +507,7 @@ static FigValue obj_copy(FigValue *args, int argc,
 static FigValue obj_deepCopy(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.deepCopy(obj) expects an object");
         return fig_null();
     }
@@ -522,12 +522,12 @@ static FigValue obj_deepCopy(FigValue *args, int argc,
 static FigValue obj_find(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.find(obj, fn) expects an object and a function");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[2];
         cb_args[0] = fig_string(src->keys[i]);
@@ -551,12 +551,12 @@ static FigValue obj_find(FigValue *args, int argc,
 static FigValue obj_every(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.every(obj, fn) expects an object and a function");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[2];
         cb_args[0] = fig_string(src->keys[i]);
@@ -575,12 +575,12 @@ static FigValue obj_every(FigValue *args, int argc,
 static FigValue obj_some(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.some(obj, fn) expects an object and a function");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[2];
         cb_args[0] = fig_string(src->keys[i]);
@@ -599,12 +599,12 @@ static FigValue obj_some(FigValue *args, int argc,
 static FigValue obj_count(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.count(obj, fn) expects an object and a function");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
-    FigFunction *fn = args[1].as.function;
+    FigObject *src = AS_OBJECT(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     int n = 0;
     for (int i = 0; i < src->count; i++) {
         FigValue cb_args[2];
@@ -633,14 +633,14 @@ static FigValue obj_freeze(FigValue *args, int argc,
 static FigValue obj_assign(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.assign(target, ...sources) expects objects");
         return fig_null();
     }
     FigObject *result = fig_object_new();
     for (int a = 0; a < argc; a++) {
-        if (args[a].type != VAL_OBJECT) continue;
-        FigObject *src = args[a].as.object;
+        if (!IS_OBJECT(args[a])) continue;
+        FigObject *src = AS_OBJECT(args[a]);
         for (int i = 0; i < src->count; i++) {
             fig_object_set(result, src->keys[i], fig_value_copy(src->values[i]));
         }
@@ -652,12 +652,12 @@ static FigValue obj_assign(FigValue *args, int argc,
 static FigValue obj_defaults(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_OBJECT) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_OBJECT(args[1])) {
         fig_runtime_error(state, 0, "objects.defaults(obj, defaults) expects two objects");
         return fig_null();
     }
-    FigObject *obj = args[0].as.object;
-    FigObject *defs = args[1].as.object;
+    FigObject *obj = AS_OBJECT(args[0]);
+    FigObject *defs = AS_OBJECT(args[1]);
     FigObject *result = fig_object_new();
     /* Copy all from defaults first */
     for (int i = 0; i < defs->count; i++) {
@@ -674,11 +674,11 @@ static FigValue obj_defaults(FigValue *args, int argc,
 static FigValue obj_invert(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "objects.invert(obj) expects an object");
         return fig_null();
     }
-    FigObject *src = args[0].as.object;
+    FigObject *src = AS_OBJECT(args[0]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < src->count; i++) {
         char *key_str = fig_value_tostring(src->values[i]);
@@ -692,12 +692,12 @@ static FigValue obj_invert(FigValue *args, int argc,
 static FigValue obj_groupBy(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "objects.groupBy(list, fn) expects a list and a function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     FigObject *result = fig_object_new();
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[1];
@@ -705,8 +705,8 @@ static FigValue obj_groupBy(FigValue *args, int argc,
         FigValue key_val = call_callback(fn, cb_args, 1, state);
         char *key_str = fig_value_tostring(key_val);
         FigValue *existing = fig_object_get(result, key_str);
-        if (existing && existing->type == VAL_LIST) {
-            fig_list_push(existing->as.list, fig_value_copy(list->items[i]));
+        if (existing && IS_LIST(*existing)) {
+            fig_list_push(AS_LIST(*existing), fig_value_copy(list->items[i]));
         } else {
             FigList *group = fig_list_new();
             fig_list_push(group, fig_value_copy(list->items[i]));
@@ -723,17 +723,17 @@ static FigValue obj_groupBy(FigValue *args, int argc,
 static FigValue obj_zip(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "objects.zip(keys, values) expects two lists");
         return fig_null();
     }
-    FigList *keys = args[0].as.list;
-    FigList *vals = args[1].as.list;
+    FigList *keys = AS_LIST(args[0]);
+    FigList *vals = AS_LIST(args[1]);
     int len = keys->count < vals->count ? keys->count : vals->count;
     FigObject *result = fig_object_new();
     for (int i = 0; i < len; i++) {
-        if (keys->items[i].type != VAL_STRING) continue;
-        fig_object_set(result, keys->items[i].as.string, fig_value_copy(vals->items[i]));
+        if (!IS_STRING(keys->items[i])) continue;
+        fig_object_set(result, AS_STRING(keys->items[i]), fig_value_copy(vals->items[i]));
     }
     return fig_object(result);
 }

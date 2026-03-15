@@ -8,6 +8,7 @@
 
 FigFunction *fig_make_closure(FigNode *node, FigState *state) {
     FigFunction *fn = fig_alloc(sizeof(FigFunction));
+    fn->obj_type = OBJ_FUNCTION;
     fn->name = node->as.fn.name ? fig_strdup(node->as.fn.name) : NULL;
     fn->param_count = node->as.fn.param_count;
     fn->has_rest = node->as.fn.has_rest;
@@ -39,19 +40,20 @@ FigValue fig_call_function(FigFunction *fn, FigNode *call_node,
     for (int i = 0; i < raw_argc; i++) {
         if (call_node->as.call.args[i]->type == NODE_SPREAD) {
             FigValue spread = fig_eval(call_node->as.call.args[i]->as.spread.operand, state);
-            if (spread.type != VAL_LIST) {
+            if (!IS_LIST(spread)) {
                 fig_runtime_error(state, call_node->as.call.args[i]->line,
                     "spread argument must be a list");
                 fig_value_free(&spread);
                 fig_free(args);
                 return fig_null();
             }
-            for (int j = 0; j < spread.as.list->count; j++) {
+            FigList *slist = AS_LIST(spread);
+            for (int j = 0; j < slist->count; j++) {
                 if (argc >= capacity) {
                     capacity *= 2;
                     args = fig_realloc(args, sizeof(FigValue) * capacity);
                 }
-                args[argc++] = fig_value_copy(spread.as.list->items[j]);
+                args[argc++] = fig_value_copy(slist->items[j]);
             }
             fig_value_free(&spread);
         } else {

@@ -41,7 +41,7 @@ static FigValue rt_type(FigValue *args, int argc,
         fig_runtime_error(state, 0, "runtime.type(value) expects 1 argument");
         return fig_null();
     }
-    return fig_string(type_name(args[0].type));
+    return fig_string(type_name(fig_typeof(args[0])));
 }
 
 
@@ -99,11 +99,11 @@ static FigValue rt_exit(FigValue *args, int argc,
     (void)udata;
     int code = 0;
     if (argc >= 1) {
-        if (args[0].type != VAL_INT) {
+        if (!IS_INT(args[0])) {
             fig_runtime_error(state, 0, "runtime.exit(code) expects an int");
             return fig_null();
         }
-        code = (int)args[0].as.integer;
+        code = (int)AS_INT(args[0]);
     }
     exit(code);
     return fig_null(); /* unreachable */
@@ -112,11 +112,11 @@ static FigValue rt_exit(FigValue *args, int argc,
 static FigValue rt_env(FigValue *args, int argc,
                        struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "runtime.env(key) expects a string");
         return fig_null();
     }
-    const char *val = getenv(args[0].as.string);
+    const char *val = getenv(AS_STRING(args[0]));
     if (!val) return fig_null();
     return fig_string(val);
 }
@@ -124,12 +124,12 @@ static FigValue rt_env(FigValue *args, int argc,
 static FigValue rt_setEnv(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "runtime.setEnv(key, value) expects two strings");
         return fig_null();
     }
-    setenv(args[0].as.string, args[1].as.string, 1);
+    setenv(AS_STRING(args[0]), AS_STRING(args[1]), 1);
     return fig_null();
 }
 
@@ -179,11 +179,11 @@ static FigValue rt_clock(FigValue *args, int argc,
 static FigValue rt_sleep(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "runtime.sleep(ms) expects an int");
         return fig_null();
     }
-    long ms = (long)args[0].as.integer;
+    long ms = (long)AS_INT(args[0]);
     if (ms > 0) {
         struct timespec req;
         req.tv_sec = ms / 1000;

@@ -98,11 +98,11 @@ static char *normalize_path(const char *path) {
 static FigValue path_basename(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.basename(path) expects a string");
         return fig_null();
     }
-    char *tmp = fig_strdup(args[0].as.string);
+    char *tmp = fig_strdup(AS_STRING(args[0]));
     char *base = basename(tmp);
     FigValue result = fig_string(base);
     fig_free(tmp);
@@ -113,11 +113,11 @@ static FigValue path_basename(FigValue *args, int argc,
 static FigValue path_dirname(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.dirname(path) expects a string");
         return fig_null();
     }
-    char *tmp = fig_strdup(args[0].as.string);
+    char *tmp = fig_strdup(AS_STRING(args[0]));
     char *dir = dirname(tmp);
     FigValue result = fig_string(dir);
     fig_free(tmp);
@@ -128,12 +128,12 @@ static FigValue path_dirname(FigValue *args, int argc,
 static FigValue path_extname(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.extname(path) expects a string");
         return fig_null();
     }
     /* Get the basename first */
-    char *tmp = fig_strdup(args[0].as.string);
+    char *tmp = fig_strdup(AS_STRING(args[0]));
     char *base = basename(tmp);
     const char *dot = last_dot(base);
     FigValue result = dot ? fig_string(dot) : fig_string("");
@@ -145,11 +145,11 @@ static FigValue path_extname(FigValue *args, int argc,
 static FigValue path_stem(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.stem(path) expects a string");
         return fig_null();
     }
-    char *tmp = fig_strdup(args[0].as.string);
+    char *tmp = fig_strdup(AS_STRING(args[0]));
     char *base = basename(tmp);
     char *dot = (char *)last_dot(base);
     if (dot) *dot = '\0';  /* Truncate at the dot */
@@ -162,11 +162,11 @@ static FigValue path_stem(FigValue *args, int argc,
 static FigValue path_parse(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.parse(path) expects a string");
         return fig_null();
     }
-    const char *path = args[0].as.string;
+    const char *path = AS_STRING(args[0]);
     FigObject *obj = fig_object_new();
 
     /* root */
@@ -212,11 +212,11 @@ static FigValue path_parse(FigValue *args, int argc,
 static FigValue path_format(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "path.format(obj) expects an object");
         return fig_null();
     }
-    FigObject *obj = args[0].as.object;
+    FigObject *obj = AS_OBJECT(args[0]);
 
     FigValue *dir  = fig_object_get(obj, "dir");
     FigValue *base = fig_object_get(obj, "base");
@@ -228,18 +228,18 @@ static FigValue path_format(FigValue *args, int argc,
     char buf[PATH_MAX];
     buf[0] = '\0';
 
-    const char *d = (dir && dir->type == VAL_STRING) ? dir->as.string : "";
+    const char *d = (dir && IS_STRING(*dir)) ? AS_STRING(*dir) : "";
     int dlen = (int)strlen(d);
 
-    if (base && base->type == VAL_STRING && strlen(base->as.string) > 0) {
+    if (base && IS_STRING(*base) && strlen(AS_STRING(*base)) > 0) {
         if (dlen > 0) {
-            snprintf(buf, PATH_MAX, "%s/%s", d, base->as.string);
+            snprintf(buf, PATH_MAX, "%s/%s", d, AS_STRING(*base));
         } else {
-            snprintf(buf, PATH_MAX, "%s", base->as.string);
+            snprintf(buf, PATH_MAX, "%s", AS_STRING(*base));
         }
     } else {
-        const char *n = (name && name->type == VAL_STRING) ? name->as.string : "";
-        const char *e = (ext && ext->type == VAL_STRING) ? ext->as.string : "";
+        const char *n = (name && IS_STRING(*name)) ? AS_STRING(*name) : "";
+        const char *e = (ext && IS_STRING(*ext)) ? AS_STRING(*ext) : "";
         if (dlen > 0) {
             snprintf(buf, PATH_MAX, "%s/%s%s", d, n, e);
         } else {
@@ -254,12 +254,12 @@ static FigValue path_format(FigValue *args, int argc,
 static FigValue path_segments(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.segments(path) expects a string");
         return fig_null();
     }
     FigList *list = fig_list_new();
-    char *tmp = fig_strdup(args[0].as.string);
+    char *tmp = fig_strdup(AS_STRING(args[0]));
 
     char *tok = strtok(tmp, "/");
     while (tok) {
@@ -284,8 +284,8 @@ static FigValue path_join(FigValue *args, int argc,
     /* Calculate total length */
     int total = 0;
     for (int i = 0; i < argc; i++) {
-        if (args[i].type == VAL_STRING)
-            total += (int)strlen(args[i].as.string) + 1;
+        if (IS_STRING(args[i]))
+            total += (int)strlen(AS_STRING(args[i])) + 1;
     }
     if (total == 0) return fig_string(".");
 
@@ -293,8 +293,8 @@ static FigValue path_join(FigValue *args, int argc,
     int pos = 0;
 
     for (int i = 0; i < argc; i++) {
-        if (args[i].type != VAL_STRING) continue;
-        const char *part = args[i].as.string;
+        if (!IS_STRING(args[i])) continue;
+        const char *part = AS_STRING(args[i]);
         int plen = (int)strlen(part);
         if (plen == 0) continue;
 
@@ -318,11 +318,11 @@ static FigValue path_join(FigValue *args, int argc,
 static FigValue path_normalize(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.normalize(path) expects a string");
         return fig_null();
     }
-    char *norm = normalize_path(args[0].as.string);
+    char *norm = normalize_path(AS_STRING(args[0]));
     FigValue result = fig_string(norm);
     fig_free(norm);
     return result;
@@ -343,8 +343,8 @@ static FigValue path_resolve(FigValue *args, int argc,
     snprintf(result, PATH_MAX, "%s", cwd);
 
     for (int i = 0; i < argc; i++) {
-        if (args[i].type != VAL_STRING) continue;
-        const char *part = args[i].as.string;
+        if (!IS_STRING(args[i])) continue;
+        const char *part = AS_STRING(args[i]);
         if (strlen(part) == 0) continue;
 
         if (part[0] == '/') {
@@ -371,15 +371,15 @@ static FigValue path_resolve(FigValue *args, int argc,
 static FigValue path_relative(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "path.relative(from, to) expects two strings");
         return fig_null();
     }
 
     /* Normalize both paths */
-    char *from = normalize_path(args[0].as.string);
-    char *to   = normalize_path(args[1].as.string);
+    char *from = normalize_path(AS_STRING(args[0]));
+    char *to   = normalize_path(AS_STRING(args[1]));
 
     /* Split into segments */
     char *from_copy = fig_strdup(from);
@@ -437,31 +437,31 @@ static FigValue path_relative(FigValue *args, int argc,
 static FigValue path_isAbsolute(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.isAbsolute(path) expects a string");
         return fig_bool(0);
     }
-    return fig_bool(args[0].as.string[0] == '/');
+    return fig_bool(AS_STRING(args[0])[0] == '/');
 }
 
 /* path.isRelative(path) → bool */
 static FigValue path_isRelative(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.isRelative(path) expects a string");
         return fig_bool(0);
     }
-    return fig_bool(args[0].as.string[0] != '/');
+    return fig_bool(AS_STRING(args[0])[0] != '/');
 }
 
 /* path.hasExt(path, ext?) → bool */
 static FigValue path_hasExt(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) return fig_bool(0);
+    if (argc < 1 || !IS_STRING(args[0])) return fig_bool(0);
 
-    char *tmp = fig_strdup(args[0].as.string);
+    char *tmp = fig_strdup(AS_STRING(args[0]));
     char *base = basename(tmp);
     const char *dot = last_dot(base);
 
@@ -470,9 +470,9 @@ static FigValue path_hasExt(FigValue *args, int argc,
         return fig_bool(0);
     }
 
-    if (argc >= 2 && args[1].type == VAL_STRING) {
+    if (argc >= 2 && IS_STRING(args[1])) {
         /* Check specific extension */
-        const char *want = args[1].as.string;
+        const char *want = AS_STRING(args[1]);
         /* Allow both ".txt" and "txt" */
         if (want[0] == '.') {
             int match = (strcmp(dot, want) == 0);
@@ -497,13 +497,13 @@ static FigValue path_hasExt(FigValue *args, int argc,
 static FigValue path_changeExt(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "path.changeExt(path, ext) expects two strings");
         return fig_null();
     }
-    const char *path = args[0].as.string;
-    const char *newext = args[1].as.string;
+    const char *path = AS_STRING(args[0]);
+    const char *newext = AS_STRING(args[1]);
 
     /* Find the last dot in the basename part */
     const char *sep = last_sep(path);
@@ -538,11 +538,11 @@ static FigValue path_changeExt(FigValue *args, int argc,
 static FigValue path_removeExt(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.removeExt(path) expects a string");
         return fig_null();
     }
-    const char *path = args[0].as.string;
+    const char *path = AS_STRING(args[0]);
     const char *sep = last_sep(path);
     const char *base_start = sep ? sep + 1 : path;
     const char *dot = last_dot(base_start);
@@ -563,11 +563,11 @@ static FigValue path_removeExt(FigValue *args, int argc,
 static FigValue path_expand(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.expand(path) expects a string");
         return fig_null();
     }
-    const char *path = args[0].as.string;
+    const char *path = AS_STRING(args[0]);
 
     if (path[0] != '~') return fig_string(path);
 
@@ -591,11 +591,11 @@ static FigValue path_expand(FigValue *args, int argc,
 static FigValue path_addSep(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.addSep(path) expects a string");
         return fig_null();
     }
-    const char *path = args[0].as.string;
+    const char *path = AS_STRING(args[0]);
     int len = (int)strlen(path);
 
     if (len == 0) return fig_string("/");
@@ -615,11 +615,11 @@ static FigValue path_addSep(FigValue *args, int argc,
 static FigValue path_removeSep(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "path.removeSep(path) expects a string");
         return fig_null();
     }
-    const char *path = args[0].as.string;
+    const char *path = AS_STRING(args[0]);
     int len = (int)strlen(path);
 
     /* Don't remove the root "/" */
@@ -680,21 +680,21 @@ static FigValue path_commonPrefix(FigValue *args, int argc,
 
     /* Validate all args are strings */
     for (int i = 0; i < argc; i++) {
-        if (args[i].type != VAL_STRING) {
+        if (!IS_STRING(args[i])) {
             fig_runtime_error(state, 0,
                 "path.commonPrefix: all arguments must be strings");
             return fig_string("");
         }
     }
 
-    if (argc == 1) return fig_string(args[0].as.string);
+    if (argc == 1) return fig_string(AS_STRING(args[0]));
 
     /* Find char-by-char common prefix */
-    const char *first = args[0].as.string;
+    const char *first = AS_STRING(args[0]);
     int prefix_len = (int)strlen(first);
 
     for (int i = 1; i < argc; i++) {
-        const char *s = args[i].as.string;
+        const char *s = AS_STRING(args[i]);
         int j = 0;
         while (j < prefix_len && s[j] != '\0' && first[j] == s[j]) j++;
         prefix_len = j;
@@ -710,7 +710,7 @@ static FigValue path_commonPrefix(FigValue *args, int argc,
        keep it.  Otherwise trim to last separator. */
     int use_len = prefix_len;
     for (int i = 0; i < argc; i++) {
-        const char *s = args[i].as.string;
+        const char *s = AS_STRING(args[i]);
         if (s[prefix_len] != '\0' && s[prefix_len] != '/') {
             /* Not a clean boundary — trim to last slash */
             use_len = (last_slash >= 0) ? last_slash : 0;
@@ -733,12 +733,12 @@ static FigValue path_commonPrefix(FigValue *args, int argc,
 static FigValue path_glob(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "path.glob(path, pattern) expects two strings");
         return fig_bool(0);
     }
-    int r = fnmatch(args[1].as.string, args[0].as.string, 0);
+    int r = fnmatch(AS_STRING(args[1]), AS_STRING(args[0]), 0);
     return fig_bool(r == 0);
 }
 

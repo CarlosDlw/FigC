@@ -41,10 +41,10 @@ static FigValue wrap_sock(int fd) {
 
 /* Extract socket fd from a FigValue (expects VAL_OBJECT) */
 static int unwrap_sock(FigValue v) {
-    if (v.type != VAL_OBJECT) return -1;
-    FigValue *p = fig_object_get(v.as.object, SOCK_KEY);
-    if (!p || p->type != VAL_INT) return -1;
-    return (int)p->as.integer;
+    if (!IS_OBJECT(v)) return -1;
+    FigValue *p = fig_object_get(AS_OBJECT(v), SOCK_KEY);
+    if (!p || !IS_INT(*p)) return -1;
+    return (int)AS_INT(*p);
 }
 
 /* Resolve host string to sockaddr_in.
@@ -92,14 +92,14 @@ static FigValue make_addr_obj(struct sockaddr_in *addr) {
 static FigValue sock_tcpConnect(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "socket.tcpConnect(host, port): expected string, int");
         return fig_null();
     }
 
-    const char *host = args[0].as.string;
-    int port = (int)args[1].as.integer;
+    const char *host = AS_STRING(args[0]);
+    int port = (int)AS_INT(args[1]);
 
     struct sockaddr_in addr;
     if (resolve_host(host, port, &addr) < 0) {
@@ -133,14 +133,14 @@ static FigValue sock_tcpConnect(FigValue *args, int argc,
 static FigValue sock_tcpServer(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "socket.tcpServer(host, port): expected string, int");
         return fig_null();
     }
 
-    const char *host = args[0].as.string;
-    int port = (int)args[1].as.integer;
+    const char *host = AS_STRING(args[0]);
+    int port = (int)AS_INT(args[1]);
 
     struct sockaddr_in addr;
     if (resolve_host(host, port, &addr) < 0) {
@@ -235,7 +235,7 @@ static FigValue sock_udpOpen(FigValue *args, int argc,
 static FigValue sock_udpBind(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[1].type != VAL_STRING || args[2].type != VAL_INT) {
+    if (argc < 3 || !IS_STRING(args[1]) || !IS_INT(args[2])) {
         fig_runtime_error(state, 0,
             "socket.udpBind(sock, host, port): expected handle, string, int");
         return fig_bool(0);
@@ -247,8 +247,8 @@ static FigValue sock_udpBind(FigValue *args, int argc,
         return fig_bool(0);
     }
 
-    const char *host = args[1].as.string;
-    int port = (int)args[2].as.integer;
+    const char *host = AS_STRING(args[1]);
+    int port = (int)AS_INT(args[2]);
 
     struct sockaddr_in addr;
     if (resolve_host(host, port, &addr) < 0) {
@@ -277,7 +277,7 @@ static FigValue sock_udpBind(FigValue *args, int argc,
 static FigValue sock_send(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "socket.send(sock, data): expected handle, string");
         return fig_int(-1);
@@ -289,7 +289,7 @@ static FigValue sock_send(FigValue *args, int argc,
         return fig_int(-1);
     }
 
-    const char *data = args[1].as.string;
+    const char *data = AS_STRING(args[1]);
     int len = (int)strlen(data);
 
     int total = 0;
@@ -327,8 +327,8 @@ static FigValue sock_recv(FigValue *args, int argc,
     }
 
     int bufsize = 4096;
-    if (argc >= 2 && args[1].type == VAL_INT) {
-        bufsize = (int)args[1].as.integer;
+    if (argc >= 2 && IS_INT(args[1])) {
+        bufsize = (int)AS_INT(args[1]);
         if (bufsize <= 0) bufsize = 4096;
         if (bufsize > 1048576) bufsize = 1048576; /* cap at 1MB */
     }
@@ -355,8 +355,8 @@ static FigValue sock_recv(FigValue *args, int argc,
 static FigValue sock_sendTo(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 4 || args[1].type != VAL_STRING ||
-        args[2].type != VAL_STRING || args[3].type != VAL_INT) {
+    if (argc < 4 || !IS_STRING(args[1]) ||
+        !IS_STRING(args[2]) || !IS_INT(args[3])) {
         fig_runtime_error(state, 0,
             "socket.sendTo(sock, data, host, port): "
             "expected handle, string, string, int");
@@ -369,9 +369,9 @@ static FigValue sock_sendTo(FigValue *args, int argc,
         return fig_int(-1);
     }
 
-    const char *data = args[1].as.string;
-    const char *host = args[2].as.string;
-    int port = (int)args[3].as.integer;
+    const char *data = AS_STRING(args[1]);
+    const char *host = AS_STRING(args[2]);
+    int port = (int)AS_INT(args[3]);
     int len = (int)strlen(data);
 
     struct sockaddr_in addr;
@@ -412,8 +412,8 @@ static FigValue sock_recvFrom(FigValue *args, int argc,
     }
 
     int bufsize = 4096;
-    if (argc >= 2 && args[1].type == VAL_INT) {
-        bufsize = (int)args[1].as.integer;
+    if (argc >= 2 && IS_INT(args[1])) {
+        bufsize = (int)AS_INT(args[1]);
         if (bufsize <= 0) bufsize = 4096;
         if (bufsize > 65536) bufsize = 65536; /* UDP max */
     }
@@ -475,7 +475,7 @@ static FigValue sock_close(FigValue *args, int argc,
 static FigValue sock_setTimeout(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "socket.setTimeout(sock, ms): expected handle, int");
         return fig_bool(0);
@@ -488,7 +488,7 @@ static FigValue sock_setTimeout(FigValue *args, int argc,
         return fig_bool(0);
     }
 
-    int ms = (int)args[1].as.integer;
+    int ms = (int)AS_INT(args[1]);
     struct timeval tv;
     tv.tv_sec = ms / 1000;
     tv.tv_usec = (ms % 1000) * 1000;
@@ -507,7 +507,7 @@ static FigValue sock_setTimeout(FigValue *args, int argc,
 static FigValue sock_setOption(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[1].type != VAL_STRING) {
+    if (argc < 3 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "socket.setOption(sock, opt, val): expected handle, string, *");
         return fig_bool(0);
@@ -520,12 +520,12 @@ static FigValue sock_setOption(FigValue *args, int argc,
         return fig_bool(0);
     }
 
-    const char *opt = args[1].as.string;
+    const char *opt = AS_STRING(args[1]);
     int val = 0;
-    if (args[2].type == VAL_BOOL)
-        val = args[2].as.boolean ? 1 : 0;
-    else if (args[2].type == VAL_INT)
-        val = (int)args[2].as.integer;
+    if (IS_BOOL(args[2]))
+        val = AS_BOOL(args[2]) ? 1 : 0;
+    else if (IS_INT(args[2]))
+        val = (int)AS_INT(args[2]);
 
     int level = SOL_SOCKET;
     int optname = 0;
@@ -638,8 +638,8 @@ static FigValue sock_listen(FigValue *args, int argc,
     }
 
     int backlog = 128;
-    if (argc >= 2 && args[1].type == VAL_INT) {
-        backlog = (int)args[1].as.integer;
+    if (argc >= 2 && IS_INT(args[1])) {
+        backlog = (int)AS_INT(args[1]);
         if (backlog <= 0) backlog = 128;
     }
 

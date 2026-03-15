@@ -35,17 +35,17 @@ static int compile_re(const char *pattern, regex_t *re,
 static FigValue re_test(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "regex.test(str, pattern) expects two strings");
         return fig_bool(0);
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.test") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.test") != 0)
         return fig_bool(0);
 
-    int match = (regexec(&re, args[0].as.string, 0, NULL, 0) == 0);
+    int match = (regexec(&re, AS_STRING(args[0]), 0, NULL, 0) == 0);
     regfree(&re);
     return fig_bool(match);
 }
@@ -54,25 +54,25 @@ static FigValue re_test(FigValue *args, int argc,
 static FigValue re_find(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "regex.find(str, pattern) expects two strings");
         return fig_null();
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.find") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.find") != 0)
         return fig_null();
 
     regmatch_t m[1];
-    if (regexec(&re, args[0].as.string, 1, m, 0) != 0) {
+    if (regexec(&re, AS_STRING(args[0]), 1, m, 0) != 0) {
         regfree(&re);
         return fig_null();
     }
 
     int len = m[0].rm_eo - m[0].rm_so;
     char *buf = fig_alloc(len + 1);
-    memcpy(buf, args[0].as.string + m[0].rm_so, len);
+    memcpy(buf, AS_STRING(args[0]) + m[0].rm_so, len);
     buf[len] = '\0';
 
     FigValue result = fig_string(buf);
@@ -85,18 +85,18 @@ static FigValue re_find(FigValue *args, int argc,
 static FigValue re_findAll(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "regex.findAll(str, pattern) expects two strings");
         return fig_null();
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.findAll") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.findAll") != 0)
         return fig_null();
 
     FigList *list = fig_list_new();
-    const char *cursor = args[0].as.string;
+    const char *cursor = AS_STRING(args[0]);
     regmatch_t m[1];
 
     while (regexec(&re, cursor, 1, m, 0) == 0) {
@@ -123,18 +123,18 @@ static FigValue re_findAll(FigValue *args, int argc,
 static FigValue re_findIndex(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "regex.findIndex(str, pattern) expects two strings");
         return fig_int(-1);
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.findIndex") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.findIndex") != 0)
         return fig_int(-1);
 
     regmatch_t m[1];
-    if (regexec(&re, args[0].as.string, 1, m, 0) != 0) {
+    if (regexec(&re, AS_STRING(args[0]), 1, m, 0) != 0) {
         regfree(&re);
         return fig_int(-1);
     }
@@ -147,21 +147,21 @@ static FigValue re_findIndex(FigValue *args, int argc,
 static FigValue re_findGroups(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "regex.findGroups(str, pattern) expects two strings");
         return fig_null();
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.findGroups") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.findGroups") != 0)
         return fig_null();
 
     /* re_nsub = number of parenthesized subexpressions */
     int ngroups = (int)re.re_nsub + 1;
     regmatch_t *m = fig_alloc(ngroups * (int)sizeof(regmatch_t));
 
-    if (regexec(&re, args[0].as.string, ngroups, m, 0) != 0) {
+    if (regexec(&re, AS_STRING(args[0]), ngroups, m, 0) != 0) {
         fig_free(m);
         regfree(&re);
         return fig_null();
@@ -174,7 +174,7 @@ static FigValue re_findGroups(FigValue *args, int argc,
         } else {
             int len = m[i].rm_eo - m[i].rm_so;
             char *buf = fig_alloc(len + 1);
-            memcpy(buf, args[0].as.string + m[i].rm_so, len);
+            memcpy(buf, AS_STRING(args[0]) + m[i].rm_so, len);
             buf[len] = '\0';
             fig_list_push(list, fig_string(buf));
             fig_free(buf);
@@ -194,18 +194,18 @@ static FigValue re_findGroups(FigValue *args, int argc,
 static FigValue re_replace(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING || args[2].type != VAL_STRING) {
+    if (argc < 3 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1]) || !IS_STRING(args[2])) {
         fig_runtime_error(state, 0,
             "regex.replace(str, pattern, replacement) expects three strings");
         return fig_null();
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.replace") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.replace") != 0)
         return fig_null();
 
-    const char *str = args[0].as.string;
-    const char *rep = args[2].as.string;
+    const char *str = AS_STRING(args[0]);
+    const char *rep = AS_STRING(args[2]);
     regmatch_t m[1];
 
     if (regexec(&re, str, 1, m, 0) != 0) {
@@ -237,18 +237,18 @@ static FigValue re_replace(FigValue *args, int argc,
 static FigValue re_replaceAll(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING || args[2].type != VAL_STRING) {
+    if (argc < 3 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1]) || !IS_STRING(args[2])) {
         fig_runtime_error(state, 0,
             "regex.replaceAll(str, pattern, replacement) expects three strings");
         return fig_null();
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.replaceAll") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.replaceAll") != 0)
         return fig_null();
 
-    const char *str = args[0].as.string;
-    const char *rep = args[2].as.string;
+    const char *str = AS_STRING(args[0]);
+    const char *rep = AS_STRING(args[2]);
     int rlen = (int)strlen(rep);
     regmatch_t m[1];
 
@@ -313,18 +313,18 @@ static FigValue re_replaceAll(FigValue *args, int argc,
 static FigValue re_split(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "regex.split(str, pattern) expects two strings");
         return fig_null();
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.split") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.split") != 0)
         return fig_null();
 
     FigList *list = fig_list_new();
-    const char *cursor = args[0].as.string;
+    const char *cursor = AS_STRING(args[0]);
     regmatch_t m[1];
 
     while (regexec(&re, cursor, 1, m, 0) == 0) {
@@ -349,7 +349,7 @@ static FigValue re_split(FigValue *args, int argc,
     }
 
     /* Remaining segment */
-    if (*cursor != '\0' || cursor != args[0].as.string) {
+    if (*cursor != '\0' || cursor != AS_STRING(args[0])) {
         fig_list_push(list, fig_string(cursor));
     }
 
@@ -365,15 +365,15 @@ static FigValue re_split(FigValue *args, int argc,
 static FigValue re_isMatch(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "regex.isMatch(str, pattern) expects two strings");
         return fig_bool(0);
     }
 
     /* Wrap in ^(...)$ to force full match */
-    const char *pat = args[1].as.string;
+    const char *pat = AS_STRING(args[1]);
     int plen = (int)strlen(pat);
     int need_start = (plen == 0 || pat[0] != '^');
     int need_end   = (plen == 0 || pat[plen - 1] != '$');
@@ -398,7 +398,7 @@ static FigValue re_isMatch(FigValue *args, int argc,
         return fig_bool(0);
     }
 
-    int match = (regexec(&re, args[0].as.string, 0, NULL, 0) == 0);
+    int match = (regexec(&re, AS_STRING(args[0]), 0, NULL, 0) == 0);
     regfree(&re);
     fig_free(anchored);
     return fig_bool(match);
@@ -412,17 +412,17 @@ static FigValue re_isMatch(FigValue *args, int argc,
 static FigValue re_count(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "regex.count(str, pattern) expects two strings");
         return fig_int(0);
     }
     regex_t re;
-    if (compile_re(args[1].as.string, &re, state, "regex.count") != 0)
+    if (compile_re(AS_STRING(args[1]), &re, state, "regex.count") != 0)
         return fig_int(0);
 
-    const char *cursor = args[0].as.string;
+    const char *cursor = AS_STRING(args[0]);
     regmatch_t m[1];
     int n = 0;
 
@@ -445,12 +445,12 @@ static FigValue re_count(FigValue *args, int argc,
 static FigValue re_escape(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0,
             "regex.escape(str) expects a string");
         return fig_null();
     }
-    const char *src = args[0].as.string;
+    const char *src = AS_STRING(args[0]);
     int slen = (int)strlen(src);
 
     /* Worst case: every char is special → doubled */

@@ -105,34 +105,34 @@ static void json_stringify_string(StrBuf *sb, const char *s) {
 
 static void json_stringify_value(StrBuf *sb, FigValue v,
                                  int indent, int depth) {
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_NULL:
             sb_append_str(sb, "null");
             break;
         case VAL_BOOL:
-            sb_append_str(sb, v.as.boolean ? "true" : "false");
+            sb_append_str(sb, AS_BOOL(v) ? "true" : "false");
             break;
         case VAL_INT: {
             char buf[32];
-            snprintf(buf, sizeof(buf), "%lld", v.as.integer);
+            snprintf(buf, sizeof(buf), "%lld", AS_INT(v));
             sb_append_str(sb, buf);
             break;
         }
         case VAL_FLOAT: {
-            if (isnan(v.as.number) || isinf(v.as.number)) {
+            if (isnan(AS_DOUBLE(v)) || isinf(AS_DOUBLE(v))) {
                 sb_append_str(sb, "null");
             } else {
                 char buf[64];
-                snprintf(buf, sizeof(buf), "%.14g", v.as.number);
+                snprintf(buf, sizeof(buf), "%.14g", AS_DOUBLE(v));
                 sb_append_str(sb, buf);
             }
             break;
         }
         case VAL_STRING:
-            json_stringify_string(sb, v.as.string);
+            json_stringify_string(sb, AS_STRING(v));
             break;
         case VAL_LIST: {
-            FigList *list = v.as.list;
+            FigList *list = AS_LIST(v);
             if (list->count == 0) {
                 sb_append_str(sb, "[]");
                 break;
@@ -150,7 +150,7 @@ static void json_stringify_value(StrBuf *sb, FigValue v,
             break;
         }
         case VAL_OBJECT: {
-            FigObject *obj = v.as.object;
+            FigObject *obj = AS_OBJECT(v);
             if (obj->count == 0) {
                 sb_append_str(sb, "{}");
                 break;
@@ -355,20 +355,20 @@ static FigValue jp_parse_object(JsonParser *jp) {
         }
 
         FigValue key_val = jp_parse_string(jp);
-        const char *key = key_val.as.string;
+        const char *key = AS_STRING(key_val);
 
         jp_skip_ws(jp);
         if (jp->pos >= jp->len || jp->src[jp->pos] != ':') {
             fig_runtime_error(jp->state, 0,
                 "json.parse: expected ':' after key");
-            fig_free(key_val.as.string);
+            fig_free(AS_STRING(key_val));
             return fig_object(obj);
         }
         jp->pos++; /* skip : */
 
         FigValue val = jp_parse_value(jp);
         fig_object_set(obj, key, val);
-        fig_free(key_val.as.string);
+        fig_free(AS_STRING(key_val));
 
         jp_skip_ws(jp);
         if (jp->pos >= jp->len) break;
@@ -410,14 +410,14 @@ static FigValue jp_parse_value(JsonParser *jp) {
 static FigValue json_parse(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0,
             "json.parse(str) expects a string");
         return fig_null();
     }
 
     JsonParser jp;
-    jp.src = args[0].as.string;
+    jp.src = AS_STRING(args[0]);
     jp.pos = 0;
     jp.len = (int)strlen(jp.src);
     jp.state = state;
@@ -440,8 +440,8 @@ static FigValue json_do_stringify(FigValue *args, int argc,
     }
 
     int indent = 0;
-    if (argc >= 2 && args[1].type == VAL_INT)
-        indent = (int)args[1].as.integer;
+    if (argc >= 2 && IS_INT(args[1]))
+        indent = (int)AS_INT(args[1]);
 
     StrBuf sb;
     sb_init(&sb);

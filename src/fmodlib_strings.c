@@ -16,7 +16,7 @@
 ** ================================================================ */
 
 #define EXPECT_STR(fn, idx) do { \
-    if (argc < (idx)+1 || args[idx].type != VAL_STRING) { \
+    if (argc < (idx)+1 || !IS_STRING(args[idx])) { \
         fig_runtime_error(state, 0, "strings." fn " expects a string"); \
         return fig_null(); \
     } \
@@ -31,7 +31,7 @@ static FigValue str_upper(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("upper(str)", 0);
-    const char *src = args[0].as.string;
+    const char *src = AS_STRING(args[0]);
     size_t len = strlen(src);
     char *buf = fig_alloc(len + 1);
     for (size_t i = 0; i < len; i++)
@@ -46,7 +46,7 @@ static FigValue str_lower(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("lower(str)", 0);
-    const char *src = args[0].as.string;
+    const char *src = AS_STRING(args[0]);
     size_t len = strlen(src);
     char *buf = fig_alloc(len + 1);
     for (size_t i = 0; i < len; i++)
@@ -61,7 +61,7 @@ static FigValue str_capitalize(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("capitalize(str)", 0);
-    const char *src = args[0].as.string;
+    const char *src = AS_STRING(args[0]);
     size_t len = strlen(src);
     char *buf = fig_alloc(len + 1);
     for (size_t i = 0; i < len; i++)
@@ -83,7 +83,7 @@ static FigValue str_trim(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("trim(str)", 0);
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     size_t len = strlen(s);
     size_t start = 0, end = len;
     while (start < len && isspace((unsigned char)s[start])) start++;
@@ -101,7 +101,7 @@ static FigValue str_trimStart(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("trimStart(str)", 0);
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     while (*s && isspace((unsigned char)*s)) s++;
     return fig_string(s);
 }
@@ -110,7 +110,7 @@ static FigValue str_trimEnd(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("trimEnd(str)", 0);
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     size_t len = strlen(s);
     while (len > 0 && isspace((unsigned char)s[len - 1])) len--;
     char *buf = fig_alloc(len + 1);
@@ -129,63 +129,63 @@ static FigValue str_trimEnd(FigValue *args, int argc,
 static FigValue str_contains(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "strings.contains(str, substr) expects two strings");
         return fig_null();
     }
-    return fig_bool(strstr(args[0].as.string, args[1].as.string) != NULL);
+    return fig_bool(strstr(AS_STRING(args[0]), AS_STRING(args[1])) != NULL);
 }
 
 static FigValue str_startsWith(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "strings.startsWith(str, prefix) expects two strings");
         return fig_null();
     }
-    size_t plen = strlen(args[1].as.string);
-    return fig_bool(strncmp(args[0].as.string, args[1].as.string, plen) == 0);
+    size_t plen = strlen(AS_STRING(args[1]));
+    return fig_bool(strncmp(AS_STRING(args[0]), AS_STRING(args[1]), plen) == 0);
 }
 
 static FigValue str_endsWith(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "strings.endsWith(str, suffix) expects two strings");
         return fig_null();
     }
-    size_t slen = strlen(args[0].as.string);
-    size_t xlen = strlen(args[1].as.string);
+    size_t slen = strlen(AS_STRING(args[0]));
+    size_t xlen = strlen(AS_STRING(args[1]));
     if (xlen > slen) return fig_bool(0);
-    return fig_bool(strcmp(args[0].as.string + slen - xlen, args[1].as.string) == 0);
+    return fig_bool(strcmp(AS_STRING(args[0]) + slen - xlen, AS_STRING(args[1])) == 0);
 }
 
 static FigValue str_indexOf(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "strings.indexOf(str, substr) expects two strings");
         return fig_null();
     }
-    const char *found = strstr(args[0].as.string, args[1].as.string);
+    const char *found = strstr(AS_STRING(args[0]), AS_STRING(args[1]));
     if (!found) return fig_int(-1);
-    return fig_int((fig_Integer)(found - args[0].as.string));
+    return fig_int((fig_Integer)(found - AS_STRING(args[0])));
 }
 
 static FigValue str_lastIndexOf(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "strings.lastIndexOf(str, substr) expects two strings");
         return fig_null();
     }
-    const char *hay = args[0].as.string;
-    const char *needle = args[1].as.string;
+    const char *hay = AS_STRING(args[0]);
+    const char *needle = AS_STRING(args[1]);
     size_t nlen = strlen(needle);
     if (nlen == 0) return fig_int((fig_Integer)strlen(hay));
     const char *last = NULL;
@@ -201,13 +201,13 @@ static FigValue str_lastIndexOf(FigValue *args, int argc,
 static FigValue str_count(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "strings.count(str, substr) expects two strings");
         return fig_null();
     }
-    const char *hay = args[0].as.string;
-    const char *needle = args[1].as.string;
+    const char *hay = AS_STRING(args[0]);
+    const char *needle = AS_STRING(args[1]);
     size_t nlen = strlen(needle);
     if (nlen == 0) return fig_int(0);
     int cnt = 0;
@@ -227,14 +227,14 @@ static FigValue str_count(FigValue *args, int argc,
 static FigValue str_charAt(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "strings.charAt(str, index) expects a string and an int");
         return fig_null();
     }
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     int len = (int)strlen(s);
-    int idx = (int)args[1].as.integer;
+    int idx = (int)AS_INT(args[1]);
     if (idx < 0) idx += len;
     if (idx < 0 || idx >= len) return fig_string("");
     char buf[2] = { s[idx], '\0' };
@@ -244,17 +244,17 @@ static FigValue str_charAt(FigValue *args, int argc,
 static FigValue str_slice(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "strings.slice(str, start, end?) expects a string and int(s)");
         return fig_null();
     }
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     int len = (int)strlen(s);
-    int start = (int)args[1].as.integer;
+    int start = (int)AS_INT(args[1]);
     int end = len;
-    if (argc >= 3 && args[2].type == VAL_INT)
-        end = (int)args[2].as.integer;
+    if (argc >= 3 && IS_INT(args[2]))
+        end = (int)AS_INT(args[2]);
 
     if (start < 0) start += len;
     if (end < 0) end += len;
@@ -275,7 +275,7 @@ static FigValue str_len(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("len(str)", 0);
-    return fig_int((fig_Integer)strlen(args[0].as.string));
+    return fig_int((fig_Integer)strlen(AS_STRING(args[0])));
 }
 
 
@@ -286,15 +286,15 @@ static FigValue str_len(FigValue *args, int argc,
 static FigValue str_replace(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING || args[2].type != VAL_STRING) {
+    if (argc < 3 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1]) || !IS_STRING(args[2])) {
         fig_runtime_error(state, 0,
             "strings.replace(str, old, new) expects three strings");
         return fig_null();
     }
-    const char *src = args[0].as.string;
-    const char *old = args[1].as.string;
-    const char *rep = args[2].as.string;
+    const char *src = AS_STRING(args[0]);
+    const char *old = AS_STRING(args[1]);
+    const char *rep = AS_STRING(args[2]);
     size_t olen = strlen(old);
     if (olen == 0) return fig_string(src);
 
@@ -319,15 +319,15 @@ static FigValue str_replace(FigValue *args, int argc,
 static FigValue str_replaceAll(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING || args[2].type != VAL_STRING) {
+    if (argc < 3 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1]) || !IS_STRING(args[2])) {
         fig_runtime_error(state, 0,
             "strings.replaceAll(str, old, new) expects three strings");
         return fig_null();
     }
-    const char *src = args[0].as.string;
-    const char *old = args[1].as.string;
-    const char *rep = args[2].as.string;
+    const char *src = AS_STRING(args[0]);
+    const char *old = AS_STRING(args[1]);
+    const char *rep = AS_STRING(args[2]);
     size_t olen = strlen(old);
     if (olen == 0) return fig_string(src);
     size_t rlen = strlen(rep);
@@ -361,13 +361,13 @@ static FigValue str_replaceAll(FigValue *args, int argc,
 static FigValue str_repeat(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "strings.repeat(str, n) expects a string and an int");
         return fig_null();
     }
-    const char *s = args[0].as.string;
-    int n = (int)args[1].as.integer;
+    const char *s = AS_STRING(args[0]);
+    int n = (int)AS_INT(args[1]);
     if (n <= 0) return fig_string("");
     size_t slen = strlen(s);
     size_t nlen = slen * (size_t)n;
@@ -384,7 +384,7 @@ static FigValue str_reverse(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("reverse(str)", 0);
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     size_t len = strlen(s);
     char *buf = fig_alloc(len + 1);
     for (size_t i = 0; i < len; i++)
@@ -398,16 +398,16 @@ static FigValue str_reverse(FigValue *args, int argc,
 static FigValue str_padStart(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "strings.padStart(str, len, fill?) expects a string and an int");
         return fig_null();
     }
-    const char *s = args[0].as.string;
-    int target = (int)args[1].as.integer;
+    const char *s = AS_STRING(args[0]);
+    int target = (int)AS_INT(args[1]);
     char fill = ' ';
-    if (argc >= 3 && args[2].type == VAL_STRING && args[2].as.string[0])
-        fill = args[2].as.string[0];
+    if (argc >= 3 && IS_STRING(args[2]) && AS_STRING(args[2])[0])
+        fill = AS_STRING(args[2])[0];
 
     int slen = (int)strlen(s);
     if (slen >= target) return fig_string(s);
@@ -425,16 +425,16 @@ static FigValue str_padStart(FigValue *args, int argc,
 static FigValue str_padEnd(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0,
             "strings.padEnd(str, len, fill?) expects a string and an int");
         return fig_null();
     }
-    const char *s = args[0].as.string;
-    int target = (int)args[1].as.integer;
+    const char *s = AS_STRING(args[0]);
+    int target = (int)AS_INT(args[1]);
     char fill = ' ';
-    if (argc >= 3 && args[2].type == VAL_STRING && args[2].as.string[0])
-        fill = args[2].as.string[0];
+    if (argc >= 3 && IS_STRING(args[2]) && AS_STRING(args[2])[0])
+        fill = AS_STRING(args[2])[0];
 
     int slen = (int)strlen(s);
     if (slen >= target) return fig_string(s);
@@ -457,13 +457,13 @@ static FigValue str_padEnd(FigValue *args, int argc,
 static FigValue str_split(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "strings.split(str, sep) expects two strings");
         return fig_null();
     }
-    const char *s = args[0].as.string;
-    const char *sep = args[1].as.string;
+    const char *s = AS_STRING(args[0]);
+    const char *sep = AS_STRING(args[1]);
     size_t seplen = strlen(sep);
     FigList *list = fig_list_new();
 
@@ -495,13 +495,13 @@ static FigValue str_split(FigValue *args, int argc,
 static FigValue str_join(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0,
             "strings.join(list, sep) expects a list and a string");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    const char *sep = args[1].as.string;
+    FigList *list = AS_LIST(args[0]);
+    const char *sep = AS_STRING(args[1]);
     size_t seplen = strlen(sep);
 
     if (list->count == 0) return fig_string("");
@@ -539,7 +539,7 @@ static FigValue str_chars(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
     EXPECT_STR("chars(str)", 0);
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     size_t len = strlen(s);
     FigList *list = fig_list_new();
     for (size_t i = 0; i < len; i++) {

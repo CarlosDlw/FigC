@@ -127,7 +127,7 @@ static char *inspect_value(FigValue v) {
     char *repr = fig_value_tostring(v);
     char buf[1024];
 
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_NULL:
             fig_free(repr);
             return fig_strdup("null");
@@ -142,18 +142,18 @@ static char *inspect_value(FigValue v) {
             break;
         case VAL_STRING:
             snprintf(buf, sizeof(buf), "string(%d): \"%s\"",
-                     (int)strlen(v.as.string), repr);
+                     (int)strlen(AS_STRING(v)), repr);
             break;
         case VAL_LIST:
             snprintf(buf, sizeof(buf), "list(%d): %s",
-                     v.as.list->count, repr);
+                     AS_LIST(v)->count, repr);
             break;
         case VAL_OBJECT:
             snprintf(buf, sizeof(buf), "object(%d): %s",
-                     v.as.object->count, repr);
+                     AS_OBJECT(v)->count, repr);
             break;
         default:
-            snprintf(buf, sizeof(buf), "%s: %s", type_name(v.type), repr);
+            snprintf(buf, sizeof(buf), "%s: %s", type_name(fig_typeof(v)), repr);
             break;
     }
     fig_free(repr);
@@ -162,8 +162,8 @@ static char *inspect_value(FigValue v) {
 
 /* Get label from args or return "default" */
 static const char *get_label(FigValue *args, int argc, int idx) {
-    if (argc > idx && args[idx].type == VAL_STRING)
-        return args[idx].as.string;
+    if (argc > idx && IS_STRING(args[idx]))
+        return AS_STRING(args[idx]);
     return "default";
 }
 
@@ -228,12 +228,12 @@ static FigValue dbg_keys(FigValue *args, int argc,
     }
     FigList *list = fig_list_new();
 
-    if (args[0].type == VAL_OBJECT) {
-        FigObject *obj = args[0].as.object;
+    if (IS_OBJECT(args[0])) {
+        FigObject *obj = AS_OBJECT(args[0]);
         for (int i = 0; i < obj->count; i++)
             fig_list_push(list, fig_string(obj->keys[i]));
-    } else if (args[0].type == VAL_INSTANCE) {
-        FigObject *fields = args[0].as.instance->fields;
+    } else if (IS_INSTANCE(args[0])) {
+        FigObject *fields = AS_INSTANCE(args[0])->fields;
         for (int i = 0; i < fields->count; i++)
             fig_list_push(list, fig_string(fields->keys[i]));
     } else {
@@ -253,12 +253,12 @@ static FigValue dbg_values(FigValue *args, int argc,
     }
     FigList *list = fig_list_new();
 
-    if (args[0].type == VAL_OBJECT) {
-        FigObject *obj = args[0].as.object;
+    if (IS_OBJECT(args[0])) {
+        FigObject *obj = AS_OBJECT(args[0]);
         for (int i = 0; i < obj->count; i++)
             fig_list_push(list, fig_value_copy(obj->values[i]));
-    } else if (args[0].type == VAL_INSTANCE) {
-        FigObject *fields = args[0].as.instance->fields;
+    } else if (IS_INSTANCE(args[0])) {
+        FigObject *fields = AS_INSTANCE(args[0])->fields;
         for (int i = 0; i < fields->count; i++)
             fig_list_push(list, fig_value_copy(fields->values[i]));
     } else {
@@ -274,15 +274,15 @@ static FigValue dbg_size(FigValue *args, int argc,
     (void)state; (void)udata;
     if (argc < 1) return fig_int(-1);
 
-    switch (args[0].type) {
+    switch (fig_typeof(args[0])) {
         case VAL_STRING:
-            return fig_int((fig_Integer)strlen(args[0].as.string));
+            return fig_int((fig_Integer)strlen(AS_STRING(args[0])));
         case VAL_LIST:
-            return fig_int(args[0].as.list->count);
+            return fig_int(AS_LIST(args[0])->count);
         case VAL_OBJECT:
-            return fig_int(args[0].as.object->count);
+            return fig_int(AS_OBJECT(args[0])->count);
         case VAL_INSTANCE:
-            return fig_int(args[0].as.instance->fields->count);
+            return fig_int(AS_INSTANCE(args[0])->fields->count);
         default:
             return fig_int(-1);
     }
@@ -352,11 +352,11 @@ static FigValue dbg_elapsed(FigValue *args, int argc,
 static FigValue dbg_sleep(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "debug.sleep(ms) expects an int");
         return fig_null();
     }
-    long ms = (long)args[0].as.integer;
+    long ms = (long)AS_INT(args[0]);
     if (ms > 0) usleep((useconds_t)(ms * 1000));
     return fig_null();
 }
@@ -384,13 +384,13 @@ static void emit_log(int lvl, FigValue *args, int argc, int arg_start) {
 static FigValue dbg_log(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "debug.log(level, ...) expects a string level");
         return fig_null();
     }
-    int lvl = parse_level(args[0].as.string);
+    int lvl = parse_level(AS_STRING(args[0]));
     if (lvl < 0) {
-        fig_runtime_error(state, 0, "debug.log: invalid level '%s'", args[0].as.string);
+        fig_runtime_error(state, 0, "debug.log: invalid level '%s'", AS_STRING(args[0]));
         return fig_null();
     }
     emit_log(lvl, args, argc, 1);
@@ -433,13 +433,13 @@ static FigValue dbg_trace(FigValue *args, int argc,
 static FigValue dbg_setLevel(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "debug.setLevel(level) expects a string");
         return fig_null();
     }
-    int lvl = parse_level(args[0].as.string);
+    int lvl = parse_level(AS_STRING(args[0]));
     if (lvl < 0) {
-        fig_runtime_error(state, 0, "debug.setLevel: invalid level '%s'", args[0].as.string);
+        fig_runtime_error(state, 0, "debug.setLevel: invalid level '%s'", AS_STRING(args[0]));
         return fig_null();
     }
     dbg_log_level = lvl;
@@ -454,7 +454,7 @@ static FigValue dbg_setLevel(FigValue *args, int argc,
 static FigValue dbg_snapshot(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "debug.snapshot(label, value) expects a string label and a value");
         return fig_null();
     }
@@ -463,7 +463,7 @@ static FigValue dbg_snapshot(FigValue *args, int argc,
         return fig_null();
     }
     DbgSnapshot *sn = &dbg_snap_store[dbg_snapshot_count++];
-    snprintf(sn->label, sizeof(sn->label), "%s", args[0].as.string);
+    snprintf(sn->label, sizeof(sn->label), "%s", AS_STRING(args[0]));
     sn->value = fig_value_copy(args[1]);
     sn->timestamp = (fig_Integer)time(NULL);
     return fig_null();

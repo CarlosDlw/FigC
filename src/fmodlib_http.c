@@ -239,35 +239,35 @@ static void json_encode_string(DynBuf *buf, const char *s) {
 
 static void json_encode_value(DynBuf *buf, FigValue v) {
     char tmp[64];
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_NULL:
             dynbuf_append_str(buf, "null");
             break;
         case VAL_BOOL:
-            dynbuf_append_str(buf, v.as.boolean ? "true" : "false");
+            dynbuf_append_str(buf, AS_BOOL(v) ? "true" : "false");
             break;
         case VAL_INT:
-            snprintf(tmp, sizeof(tmp), "%lld", v.as.integer);
+            snprintf(tmp, sizeof(tmp), "%lld", AS_INT(v));
             dynbuf_append_str(buf, tmp);
             break;
         case VAL_FLOAT:
-            snprintf(tmp, sizeof(tmp), "%.14g", v.as.number);
+            snprintf(tmp, sizeof(tmp), "%.14g", AS_DOUBLE(v));
             dynbuf_append_str(buf, tmp);
             break;
         case VAL_STRING:
-            json_encode_string(buf, v.as.string);
+            json_encode_string(buf, AS_STRING(v));
             break;
         case VAL_LIST: {
             dynbuf_append_char(buf, '[');
-            for (int i = 0; i < v.as.list->count; i++) {
+            for (int i = 0; i < AS_LIST(v)->count; i++) {
                 if (i > 0) dynbuf_append_char(buf, ',');
-                json_encode_value(buf, v.as.list->items[i]);
+                json_encode_value(buf, AS_LIST(v)->items[i]);
             }
             dynbuf_append_char(buf, ']');
             break;
         }
         case VAL_OBJECT: {
-            FigObject *obj = v.as.object;
+            FigObject *obj = AS_OBJECT(v);
             dynbuf_append_char(buf, '{');
             for (int i = 0; i < obj->count; i++) {
                 if (i > 0) dynbuf_append_char(buf, ',');
@@ -279,7 +279,7 @@ static void json_encode_value(DynBuf *buf, FigValue v) {
             break;
         }
         case VAL_INSTANCE: {
-            FigObject *fields = v.as.instance->fields;
+            FigObject *fields = AS_INSTANCE(v)->fields;
             dynbuf_append_char(buf, '{');
             for (int i = 0; i < fields->count; i++) {
                 if (i > 0) dynbuf_append_char(buf, ',');
@@ -424,8 +424,8 @@ static FigValue json_parse_value(JsonParser *p) {
             json_skip_ws(p);
             if (p->pos < p->len && p->src[p->pos] == ':') p->pos++;
             FigValue val = json_parse_value(p);
-            fig_object_set(obj, key.as.string, val);
-            fig_free(key.as.string);
+            fig_object_set(obj, AS_STRING(key), val);
+            fig_free(AS_STRING(key));
             json_skip_ws(p);
             if (p->pos < p->len && p->src[p->pos] == ',') { p->pos++; continue; }
             break;
@@ -538,8 +538,8 @@ static char *build_headers_str(const char *host, const char *body,
     }
 
     /* Custom headers from FigC object */
-    if (custom_headers && custom_headers->type == VAL_OBJECT) {
-        FigObject *h = custom_headers->as.object;
+    if (custom_headers && IS_OBJECT(*custom_headers)) {
+        FigObject *h = AS_OBJECT(*custom_headers);
         for (int i = 0; i < h->count; i++) {
             dynbuf_append_str(&buf, h->keys[i]);
             dynbuf_append_str(&buf, ": ");
@@ -741,72 +741,72 @@ static FigValue http_request(const char *method, const char *raw_url,
 static FigValue ht_get(FigValue *args, int argc,
                        struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.get(url, headers?) expects a string URL");
         return fig_null();
     }
-    FigValue *hdrs = (argc > 1 && args[1].type == VAL_OBJECT) ? &args[1] : NULL;
-    return http_request("GET", args[0].as.string, NULL, hdrs);
+    FigValue *hdrs = (argc > 1 && IS_OBJECT(args[1])) ? &args[1] : NULL;
+    return http_request("GET", AS_STRING(args[0]), NULL, hdrs);
 }
 
 /* http.post(url, body, headers?) → object */
 static FigValue ht_post(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "http.post(url, body, headers?) expects string URL and body");
         return fig_null();
     }
-    FigValue *hdrs = (argc > 2 && args[2].type == VAL_OBJECT) ? &args[2] : NULL;
-    return http_request("POST", args[0].as.string, args[1].as.string, hdrs);
+    FigValue *hdrs = (argc > 2 && IS_OBJECT(args[2])) ? &args[2] : NULL;
+    return http_request("POST", AS_STRING(args[0]), AS_STRING(args[1]), hdrs);
 }
 
 /* http.put(url, body, headers?) → object */
 static FigValue ht_put(FigValue *args, int argc,
                        struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "http.put(url, body, headers?) expects string URL and body");
         return fig_null();
     }
-    FigValue *hdrs = (argc > 2 && args[2].type == VAL_OBJECT) ? &args[2] : NULL;
-    return http_request("PUT", args[0].as.string, args[1].as.string, hdrs);
+    FigValue *hdrs = (argc > 2 && IS_OBJECT(args[2])) ? &args[2] : NULL;
+    return http_request("PUT", AS_STRING(args[0]), AS_STRING(args[1]), hdrs);
 }
 
 /* http.patch(url, body, headers?) → object */
 static FigValue ht_patch(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "http.patch(url, body, headers?) expects string URL and body");
         return fig_null();
     }
-    FigValue *hdrs = (argc > 2 && args[2].type == VAL_OBJECT) ? &args[2] : NULL;
-    return http_request("PATCH", args[0].as.string, args[1].as.string, hdrs);
+    FigValue *hdrs = (argc > 2 && IS_OBJECT(args[2])) ? &args[2] : NULL;
+    return http_request("PATCH", AS_STRING(args[0]), AS_STRING(args[1]), hdrs);
 }
 
 /* http.delete(url, headers?) → object */
 static FigValue ht_delete(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.delete(url, headers?) expects a string URL");
         return fig_null();
     }
-    FigValue *hdrs = (argc > 1 && args[1].type == VAL_OBJECT) ? &args[1] : NULL;
-    return http_request("DELETE", args[0].as.string, NULL, hdrs);
+    FigValue *hdrs = (argc > 1 && IS_OBJECT(args[1])) ? &args[1] : NULL;
+    return http_request("DELETE", AS_STRING(args[0]), NULL, hdrs);
 }
 
 /* http.head(url, headers?) → object */
 static FigValue ht_head(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.head(url, headers?) expects a string URL");
         return fig_null();
     }
-    FigValue *hdrs = (argc > 1 && args[1].type == VAL_OBJECT) ? &args[1] : NULL;
-    return http_request("HEAD", args[0].as.string, NULL, hdrs);
+    FigValue *hdrs = (argc > 1 && IS_OBJECT(args[1])) ? &args[1] : NULL;
+    return http_request("HEAD", AS_STRING(args[0]), NULL, hdrs);
 }
 
 /* ================================================================
@@ -817,11 +817,11 @@ static FigValue ht_head(FigValue *args, int argc,
 static FigValue ht_setTimeout(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "http.setTimeout(ms) expects an int");
         return fig_null();
     }
-    http_timeout_ms = (int)args[0].as.integer;
+    http_timeout_ms = (int)AS_INT(args[0]);
     return fig_null();
 }
 
@@ -829,11 +829,11 @@ static FigValue ht_setTimeout(FigValue *args, int argc,
 static FigValue ht_setBaseURL(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.setBaseURL(url) expects a string");
         return fig_null();
     }
-    snprintf(http_base_url, sizeof(http_base_url), "%s", args[0].as.string);
+    snprintf(http_base_url, sizeof(http_base_url), "%s", AS_STRING(args[0]));
     return fig_null();
 }
 
@@ -841,16 +841,16 @@ static FigValue ht_setBaseURL(FigValue *args, int argc,
 static FigValue ht_setHeader(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "http.setHeader(key, value) expects two strings");
         return fig_null();
     }
     /* Check if already exists — update */
     for (int i = 0; i < http_default_header_count; i++) {
-        if (strcasecmp(http_default_headers[i].key, args[0].as.string) == 0) {
+        if (strcasecmp(http_default_headers[i].key, AS_STRING(args[0])) == 0) {
             snprintf(http_default_headers[i].value,
                      sizeof(http_default_headers[i].value),
-                     "%s", args[1].as.string);
+                     "%s", AS_STRING(args[1]));
             return fig_null();
         }
     }
@@ -860,8 +860,8 @@ static FigValue ht_setHeader(FigValue *args, int argc,
         return fig_null();
     }
     HttpDefaultHeader *h = &http_default_headers[http_default_header_count++];
-    snprintf(h->key, sizeof(h->key), "%s", args[0].as.string);
-    snprintf(h->value, sizeof(h->value), "%s", args[1].as.string);
+    snprintf(h->key, sizeof(h->key), "%s", AS_STRING(args[0]));
+    snprintf(h->value, sizeof(h->value), "%s", AS_STRING(args[1]));
     return fig_null();
 }
 
@@ -881,11 +881,11 @@ static FigValue ht_clearHeaders(FigValue *args, int argc,
 static FigValue ht_urlEncode(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.urlEncode(string) expects a string");
         return fig_null();
     }
-    char *enc = url_encode(args[0].as.string);
+    char *enc = url_encode(AS_STRING(args[0]));
     FigValue result = fig_string(enc);
     fig_free(enc);
     return result;
@@ -895,11 +895,11 @@ static FigValue ht_urlEncode(FigValue *args, int argc,
 static FigValue ht_urlDecode(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.urlDecode(string) expects a string");
         return fig_null();
     }
-    char *dec = url_decode(args[0].as.string);
+    char *dec = url_decode(AS_STRING(args[0]));
     FigValue result = fig_string(dec);
     fig_free(dec);
     return result;
@@ -909,15 +909,15 @@ static FigValue ht_urlDecode(FigValue *args, int argc,
 static FigValue ht_buildURL(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_OBJECT) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_OBJECT(args[1])) {
         fig_runtime_error(state, 0, "http.buildURL(base, params) expects a string and an object");
         return fig_null();
     }
     DynBuf buf;
     dynbuf_init(&buf);
-    dynbuf_append_str(&buf, args[0].as.string);
+    dynbuf_append_str(&buf, AS_STRING(args[0]));
 
-    FigObject *params = args[1].as.object;
+    FigObject *params = AS_OBJECT(args[1]);
     for (int i = 0; i < params->count; i++) {
         dynbuf_append_char(&buf, i == 0 ? '?' : '&');
         char *ek = url_encode(params->keys[i]);
@@ -939,12 +939,12 @@ static FigValue ht_buildURL(FigValue *args, int argc,
 static FigValue ht_parseURL(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.parseURL(url) expects a string");
         return fig_null();
     }
     ParsedURL pu;
-    if (!parse_url(args[0].as.string, &pu)) {
+    if (!parse_url(AS_STRING(args[0]), &pu)) {
         fig_runtime_error(state, 0, "http.parseURL: invalid URL");
         return fig_null();
     }
@@ -961,12 +961,12 @@ static FigValue ht_parseURL(FigValue *args, int argc,
 static FigValue ht_parseQuery(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.parseQuery(queryString) expects a string");
         return fig_null();
     }
     FigObject *obj = fig_object_new();
-    const char *qs = args[0].as.string;
+    const char *qs = AS_STRING(args[0]);
     /* Skip leading ? if present */
     if (qs[0] == '?') qs++;
 
@@ -1026,12 +1026,12 @@ static FigValue ht_jsonEncode(FigValue *args, int argc,
 static FigValue ht_jsonDecode(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "http.jsonDecode(string) expects a string");
         return fig_null();
     }
     JsonParser parser;
-    parser.src = args[0].as.string;
+    parser.src = AS_STRING(args[0]);
     parser.pos = 0;
     parser.len = (int)strlen(parser.src);
     return json_parse_value(&parser);

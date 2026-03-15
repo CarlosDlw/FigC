@@ -14,6 +14,9 @@
 #include "fmodule.h"
 #include "ftoml.h"
 #include "fregistry.h"
+#include "fintern.h"
+#include "farena.h"
+#include "fpool.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -91,11 +94,15 @@ static int run_source(const char *source, const char *filename) {
         fig_state_declare(&state, "__pkg_dir", fig_string(pkg_dir));
     }
 
+    fig_arena_init();
     int result = fig_execute(program, &state, source, filename);
 
     fig_state_free(&state);
     fig_node_free(program);
     fig_module_cache_free();
+    fig_intern_free_all();
+    fig_pool_free_all();
+    fig_arena_free();
     return result;
 }
 

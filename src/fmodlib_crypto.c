@@ -537,12 +537,12 @@ static uint32_t compute_crc32(const uint8_t *data, size_t len) {
 static FigValue cry_md5(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.md5(data) expects a string");
         return fig_null();
     }
     MD5_CTX ctx; md5_init(&ctx);
-    md5_update(&ctx, (const uint8_t *)args[0].as.string, strlen(args[0].as.string));
+    md5_update(&ctx, (const uint8_t *)AS_STRING(args[0]), strlen(AS_STRING(args[0])));
     uint8_t digest[16]; md5_final(&ctx, digest);
     char *hex = bytes_to_hex(digest, 16);
     FigValue result = fig_string(hex);
@@ -554,12 +554,12 @@ static FigValue cry_md5(FigValue *args, int argc,
 static FigValue cry_sha1(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.sha1(data) expects a string");
         return fig_null();
     }
     SHA1_CTX ctx; sha1_init(&ctx);
-    sha1_update(&ctx, (const uint8_t *)args[0].as.string, strlen(args[0].as.string));
+    sha1_update(&ctx, (const uint8_t *)AS_STRING(args[0]), strlen(AS_STRING(args[0])));
     uint8_t digest[20]; sha1_final(&ctx, digest);
     char *hex = bytes_to_hex(digest, 20);
     FigValue result = fig_string(hex);
@@ -571,12 +571,12 @@ static FigValue cry_sha1(FigValue *args, int argc,
 static FigValue cry_sha256(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.sha256(data) expects a string");
         return fig_null();
     }
     SHA256_CTX ctx; sha256_init(&ctx);
-    sha256_update(&ctx, (const uint8_t *)args[0].as.string, strlen(args[0].as.string));
+    sha256_update(&ctx, (const uint8_t *)AS_STRING(args[0]), strlen(AS_STRING(args[0])));
     uint8_t digest[32]; sha256_final(&ctx, digest);
     char *hex = bytes_to_hex(digest, 32);
     FigValue result = fig_string(hex);
@@ -588,12 +588,12 @@ static FigValue cry_sha256(FigValue *args, int argc,
 static FigValue cry_sha512(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.sha512(data) expects a string");
         return fig_null();
     }
     SHA512_CTX ctx; sha512_init(&ctx);
-    sha512_update(&ctx, (const uint8_t *)args[0].as.string, strlen(args[0].as.string));
+    sha512_update(&ctx, (const uint8_t *)AS_STRING(args[0]), strlen(AS_STRING(args[0])));
     uint8_t digest[64]; sha512_final(&ctx, digest);
     char *hex = bytes_to_hex(digest, 64);
     FigValue result = fig_string(hex);
@@ -605,16 +605,16 @@ static FigValue cry_sha512(FigValue *args, int argc,
 static FigValue cry_hmac(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_STRING || args[2].type != VAL_STRING) {
+    if (argc < 3 || !IS_STRING(args[0]) ||
+        !IS_STRING(args[1]) || !IS_STRING(args[2])) {
         fig_runtime_error(state, 0, "crypto.hmac(algorithm, key, data) expects 3 strings");
         return fig_null();
     }
-    const char *alg = args[0].as.string;
-    const uint8_t *key = (const uint8_t *)args[1].as.string;
-    size_t key_len = strlen(args[1].as.string);
-    const uint8_t *data = (const uint8_t *)args[2].as.string;
-    size_t data_len = strlen(args[2].as.string);
+    const char *alg = AS_STRING(args[0]);
+    const uint8_t *key = (const uint8_t *)AS_STRING(args[1]);
+    size_t key_len = strlen(AS_STRING(args[1]));
+    const uint8_t *data = (const uint8_t *)AS_STRING(args[2]);
+    size_t data_len = strlen(AS_STRING(args[2]));
 
     if (strcmp(alg, "sha256") == 0) {
         uint8_t digest[32];
@@ -639,12 +639,12 @@ static FigValue cry_hmac(FigValue *args, int argc,
 static FigValue cry_base64Encode(FigValue *args, int argc,
                                   struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.base64Encode(data) expects a string");
         return fig_null();
     }
-    char *encoded = base64_encode((const uint8_t *)args[0].as.string,
-                                   strlen(args[0].as.string));
+    char *encoded = base64_encode((const uint8_t *)AS_STRING(args[0]),
+                                   strlen(AS_STRING(args[0])));
     FigValue result = fig_string(encoded);
     fig_free(encoded);
     return result;
@@ -654,12 +654,12 @@ static FigValue cry_base64Encode(FigValue *args, int argc,
 static FigValue cry_base64Decode(FigValue *args, int argc,
                                   struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.base64Decode(encoded) expects a string");
         return fig_null();
     }
     size_t out_len;
-    char *decoded = base64_decode(args[0].as.string, &out_len);
+    char *decoded = base64_decode(AS_STRING(args[0]), &out_len);
     FigValue result = fig_string(decoded);
     fig_free(decoded);
     return result;
@@ -669,11 +669,11 @@ static FigValue cry_base64Decode(FigValue *args, int argc,
 static FigValue cry_hexEncode(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.hexEncode(data) expects a string");
         return fig_null();
     }
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     int len = (int)strlen(s);
     char *hex = bytes_to_hex((const uint8_t *)s, len);
     FigValue result = fig_string(hex);
@@ -685,11 +685,11 @@ static FigValue cry_hexEncode(FigValue *args, int argc,
 static FigValue cry_hexDecode(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.hexDecode(hex) expects a string");
         return fig_null();
     }
-    const char *hex = args[0].as.string;
+    const char *hex = AS_STRING(args[0]);
     int hlen = (int)strlen(hex);
     if (hlen % 2 != 0) {
         fig_runtime_error(state, 0, "crypto.hexDecode: odd-length hex string");
@@ -716,11 +716,11 @@ static FigValue cry_hexDecode(FigValue *args, int argc,
 static FigValue cry_randomBytes(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "crypto.randomBytes(n) expects an int");
         return fig_null();
     }
-    int n = (int)args[0].as.integer;
+    int n = (int)AS_INT(args[0]);
     if (n <= 0 || n > 1024) {
         fig_runtime_error(state, 0, "crypto.randomBytes: n must be 1..1024");
         return fig_null();
@@ -742,12 +742,12 @@ static FigValue cry_randomBytes(FigValue *args, int argc,
 static FigValue cry_randomInt(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "crypto.randomInt(min, max) expects two ints");
         return fig_null();
     }
-    long long lo = args[0].as.integer;
-    long long hi = args[1].as.integer;
+    long long lo = AS_INT(args[0]);
+    long long hi = AS_INT(args[1]);
     if (lo > hi) {
         fig_runtime_error(state, 0, "crypto.randomInt: min > max");
         return fig_null();
@@ -787,12 +787,12 @@ static FigValue cry_uuid(FigValue *args, int argc,
 static FigValue cry_constantTimeEqual(FigValue *args, int argc,
                                        struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "crypto.constantTimeEqual(a, b) expects two strings");
         return fig_null();
     }
-    const char *a = args[0].as.string;
-    const char *b = args[1].as.string;
+    const char *a = AS_STRING(args[0]);
+    const char *b = AS_STRING(args[1]);
     size_t la = strlen(a), lb = strlen(b);
     if (la != lb) return fig_bool(0);
     volatile uint8_t diff = 0;
@@ -805,20 +805,20 @@ static FigValue cry_constantTimeEqual(FigValue *args, int argc,
 static FigValue cry_pbkdf2(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 4 || args[0].type != VAL_STRING || args[1].type != VAL_STRING ||
-        args[2].type != VAL_INT || args[3].type != VAL_INT) {
+    if (argc < 4 || !IS_STRING(args[0]) || !IS_STRING(args[1]) ||
+        !IS_INT(args[2]) || !IS_INT(args[3])) {
         fig_runtime_error(state, 0, "crypto.pbkdf2(password, salt, iterations, keyLength, algorithm?) expects string, string, int, int");
         return fig_null();
     }
-    const char *password = args[0].as.string;
-    const char *salt = args[1].as.string;
-    int iterations = (int)args[2].as.integer;
-    int key_len = (int)args[3].as.integer;
+    const char *password = AS_STRING(args[0]);
+    const char *salt = AS_STRING(args[1]);
+    int iterations = (int)AS_INT(args[2]);
+    int key_len = (int)AS_INT(args[3]);
     int use_512 = 0;
 
-    if (argc >= 5 && args[4].type == VAL_STRING) {
-        if (strcmp(args[4].as.string, "sha512") == 0) use_512 = 1;
-        else if (strcmp(args[4].as.string, "sha256") != 0) {
+    if (argc >= 5 && IS_STRING(args[4])) {
+        if (strcmp(AS_STRING(args[4]), "sha512") == 0) use_512 = 1;
+        else if (strcmp(AS_STRING(args[4]), "sha256") != 0) {
             fig_runtime_error(state, 0, "crypto.pbkdf2: algorithm must be sha256 or sha512");
             return fig_null();
         }
@@ -878,12 +878,12 @@ static FigValue cry_pbkdf2(FigValue *args, int argc,
 static FigValue cry_crc32(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "crypto.crc32(data) expects a string");
         return fig_null();
     }
-    uint32_t crc = compute_crc32((const uint8_t *)args[0].as.string,
-                                  strlen(args[0].as.string));
+    uint32_t crc = compute_crc32((const uint8_t *)AS_STRING(args[0]),
+                                  strlen(AS_STRING(args[0])));
     return fig_int((fig_Integer)crc);
 }
 

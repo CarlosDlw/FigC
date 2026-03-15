@@ -76,8 +76,8 @@ static void ft_init_state(void) {
 
 static void run_hook_list(FigValue *hooks, int count, FigState *state) {
     for (int i = 0; i < count; i++) {
-        if (hooks[i].type != VAL_FUNCTION) continue;
-        FigFunction *fn = hooks[i].as.function;
+        if (!IS_FUNCTION(hooks[i])) continue;
+        FigFunction *fn = AS_FUNCTION(hooks[i]);
 
         fig_state_push_scope(state);
         /* Load captures */
@@ -93,8 +93,8 @@ static void run_hook_list(FigValue *hooks, int count, FigState *state) {
 }
 
 static void run_test_fn(FigValue *fn_val, FigState *state) {
-    if (fn_val->type != VAL_FUNCTION) return;
-    FigFunction *fn = fn_val->as.function;
+    if (!IS_FUNCTION(*fn_val)) return;
+    FigFunction *fn = AS_FUNCTION(*fn_val);
 
     fig_state_push_scope(state);
     for (int j = 0; j < fn->capture_count; j++) {
@@ -142,11 +142,11 @@ static const char *type_name(FigValueType t) {
 static FigValue ft_test(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "test(name, fn) expects string and function");
         return fig_null();
     }
-    const char *name = args[0].as.string;
+    const char *name = AS_STRING(args[0]);
     char *group = ft_state.current_group ? fig_strdup(ft_state.current_group) : NULL;
 
     /* If "only" mode, defer — this test is not "only" */
@@ -189,12 +189,12 @@ static FigValue ft_test(FigValue *args, int argc,
 static FigValue ft_describe(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "describe(name, fn) expects string and function");
         return fig_null();
     }
     char *prev_group = ft_state.current_group;
-    ft_state.current_group = fig_strdup(args[0].as.string);
+    ft_state.current_group = fig_strdup(AS_STRING(args[0]));
 
     run_test_fn(&args[1], state);
 
@@ -207,11 +207,11 @@ static FigValue ft_describe(FigValue *args, int argc,
 static FigValue ft_skip(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata; (void)state;
-    if (argc < 2 || args[0].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "skip(name, fn) expects string and function");
         return fig_null();
     }
-    add_entry(args[0].as.string, ft_state.current_group, FT_SKIP, NULL);
+    add_entry(AS_STRING(args[0]), ft_state.current_group, FT_SKIP, NULL);
     return fig_null();
 }
 
@@ -219,7 +219,7 @@ static FigValue ft_skip(FigValue *args, int argc,
 static FigValue ft_only(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "only(name, fn) expects string and function");
         return fig_null();
     }
@@ -227,7 +227,7 @@ static FigValue ft_only(FigValue *args, int argc,
 
     if (ft_state.deferred_count < FT_MAX_TESTS) {
         int idx = ft_state.deferred_count++;
-        ft_state.deferred[idx].name = fig_strdup(args[0].as.string);
+        ft_state.deferred[idx].name = fig_strdup(AS_STRING(args[0]));
         ft_state.deferred[idx].group = ft_state.current_group
             ? fig_strdup(ft_state.current_group) : NULL;
         ft_state.deferred[idx].fn = fig_value_copy(args[1]);
@@ -245,8 +245,8 @@ static FigValue ft_assert(FigValue *args, int argc,
         return fig_null();
     }
     if (!fig_value_truthy(args[0])) {
-        const char *msg = (argc >= 2 && args[1].type == VAL_STRING)
-            ? args[1].as.string : "assertion failed";
+        const char *msg = (argc >= 2 && IS_STRING(args[1]))
+            ? AS_STRING(args[1]) : "assertion failed";
         fig_runtime_error(state, 0, "%s", msg);
     }
     return fig_null();
@@ -263,9 +263,9 @@ static FigValue ft_assertEq(FigValue *args, int argc,
     if (!fig_values_equal(&args[0], &args[1])) {
         char *sa = fig_value_tostring(args[0]);
         char *sb = fig_value_tostring(args[1]);
-        if (argc >= 3 && args[2].type == VAL_STRING) {
+        if (argc >= 3 && IS_STRING(args[2])) {
             fig_runtime_error(state, 0, "%s (expected %s, got %s)",
-                              args[2].as.string, sb, sa);
+                              AS_STRING(args[2]), sb, sa);
         } else {
             fig_runtime_error(state, 0, "assertEq failed: expected %s, got %s", sb, sa);
         }
@@ -285,9 +285,9 @@ static FigValue ft_assertNeq(FigValue *args, int argc,
     }
     if (fig_values_equal(&args[0], &args[1])) {
         char *sa = fig_value_tostring(args[0]);
-        if (argc >= 3 && args[2].type == VAL_STRING) {
+        if (argc >= 3 && IS_STRING(args[2])) {
             fig_runtime_error(state, 0, "%s (values are equal: %s)",
-                              args[2].as.string, sa);
+                              AS_STRING(args[2]), sa);
         } else {
             fig_runtime_error(state, 0, "assertNeq failed: values are equal (%s)", sa);
         }
@@ -300,7 +300,7 @@ static FigValue ft_assertNeq(FigValue *args, int argc,
 static FigValue ft_assertError(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_FUNCTION) {
+    if (argc < 1 || !IS_FUNCTION(args[0])) {
         fig_runtime_error(state, 0, "assertError(fn, msg?) expects a function");
         return fig_null();
     }
@@ -312,8 +312,8 @@ static FigValue ft_assertError(FigValue *args, int argc,
     int errored = state->had_error;
     state->had_error = saved;
     if (!errored) {
-        const char *msg = (argc >= 2 && args[1].type == VAL_STRING)
-            ? args[1].as.string : "expected an error but none occurred";
+        const char *msg = (argc >= 2 && IS_STRING(args[1]))
+            ? AS_STRING(args[1]) : "expected an error but none occurred";
         fig_runtime_error(state, 0, "%s", msg);
     }
     return fig_null();
@@ -323,7 +323,7 @@ static FigValue ft_assertError(FigValue *args, int argc,
 static FigValue ft_assertNoError(FigValue *args, int argc,
                                    struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_FUNCTION) {
+    if (argc < 1 || !IS_FUNCTION(args[0])) {
         fig_runtime_error(state, 0, "assertNoError(fn, msg?) expects a function");
         return fig_null();
     }
@@ -335,8 +335,8 @@ static FigValue ft_assertNoError(FigValue *args, int argc,
     int errored = state->had_error;
     state->had_error = saved;
     if (errored) {
-        const char *msg = (argc >= 2 && args[1].type == VAL_STRING)
-            ? args[1].as.string : "expected no error but one occurred";
+        const char *msg = (argc >= 2 && IS_STRING(args[1]))
+            ? AS_STRING(args[1]) : "expected no error but one occurred";
         fig_runtime_error(state, 0, "%s", msg);
     }
     return fig_null();
@@ -350,18 +350,18 @@ static FigValue ft_assertNear(FigValue *args, int argc,
         fig_runtime_error(state, 0, "assertNear(a, b, epsilon, msg?) expects 3+ arguments");
         return fig_null();
     }
-    fig_Number a = (args[0].type == VAL_FLOAT) ? args[0].as.number
-                 : (args[0].type == VAL_INT) ? (fig_Number)args[0].as.integer : 0;
-    fig_Number b = (args[1].type == VAL_FLOAT) ? args[1].as.number
-                 : (args[1].type == VAL_INT) ? (fig_Number)args[1].as.integer : 0;
-    fig_Number eps = (args[2].type == VAL_FLOAT) ? args[2].as.number
-                   : (args[2].type == VAL_INT) ? (fig_Number)args[2].as.integer : 0;
+    fig_Number a = (IS_DOUBLE(args[0])) ? AS_DOUBLE(args[0])
+                 : (IS_INT(args[0])) ? (fig_Number)AS_INT(args[0]) : 0;
+    fig_Number b = (IS_DOUBLE(args[1])) ? AS_DOUBLE(args[1])
+                 : (IS_INT(args[1])) ? (fig_Number)AS_INT(args[1]) : 0;
+    fig_Number eps = (IS_DOUBLE(args[2])) ? AS_DOUBLE(args[2])
+                   : (IS_INT(args[2])) ? (fig_Number)AS_INT(args[2]) : 0;
     fig_Number diff = a - b;
     if (diff < 0) diff = -diff;
     if (diff > eps) {
-        if (argc >= 4 && args[3].type == VAL_STRING) {
+        if (argc >= 4 && IS_STRING(args[3])) {
             fig_runtime_error(state, 0, "%s (|%.14g - %.14g| = %.14g > %.14g)",
-                              args[3].as.string, a, b, diff, eps);
+                              AS_STRING(args[3]), a, b, diff, eps);
         } else {
             fig_runtime_error(state, 0,
                 "assertNear failed: |%.14g - %.14g| = %.14g > %.14g", a, b, diff, eps);
@@ -379,15 +379,15 @@ static FigValue ft_assertContains(FigValue *args, int argc,
         return fig_null();
     }
     int found = 0;
-    if (args[0].type == VAL_LIST) {
-        for (int i = 0; i < args[0].as.list->count; i++) {
-            if (fig_values_equal(&args[0].as.list->items[i], &args[1])) {
+    if (IS_LIST(args[0])) {
+        for (int i = 0; i < AS_LIST(args[0])->count; i++) {
+            if (fig_values_equal(&AS_LIST(args[0])->items[i], &args[1])) {
                 found = 1;
                 break;
             }
         }
-    } else if (args[0].type == VAL_STRING && args[1].type == VAL_STRING) {
-        found = strstr(args[0].as.string, args[1].as.string) != NULL;
+    } else if (IS_STRING(args[0]) && IS_STRING(args[1])) {
+        found = strstr(AS_STRING(args[0]), AS_STRING(args[1])) != NULL;
     } else {
         fig_runtime_error(state, 0, "assertContains expects list or string as container");
         return fig_null();
@@ -395,9 +395,9 @@ static FigValue ft_assertContains(FigValue *args, int argc,
     if (!found) {
         char *cs = fig_value_tostring(args[0]);
         char *is = fig_value_tostring(args[1]);
-        if (argc >= 3 && args[2].type == VAL_STRING) {
+        if (argc >= 3 && IS_STRING(args[2])) {
             fig_runtime_error(state, 0, "%s (%s not found in %s)",
-                              args[2].as.string, is, cs);
+                              AS_STRING(args[2]), is, cs);
         } else {
             fig_runtime_error(state, 0, "assertContains failed: %s not found in %s", is, cs);
         }
@@ -411,19 +411,19 @@ static FigValue ft_assertContains(FigValue *args, int argc,
 static FigValue ft_assertType(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "assertType(val, typeName, msg?) expects value and string");
         return fig_null();
     }
-    const char *actual = type_name(args[0].type);
-    if (strcmp(actual, args[1].as.string) != 0) {
-        if (argc >= 3 && args[2].type == VAL_STRING) {
+    const char *actual = type_name(fig_typeof(args[0]));
+    if (strcmp(actual, AS_STRING(args[1])) != 0) {
+        if (argc >= 3 && IS_STRING(args[2])) {
             fig_runtime_error(state, 0, "%s (expected type '%s', got '%s')",
-                              args[2].as.string, args[1].as.string, actual);
+                              AS_STRING(args[2]), AS_STRING(args[1]), actual);
         } else {
             fig_runtime_error(state, 0,
                 "assertType failed: expected '%s', got '%s'",
-                args[1].as.string, actual);
+                AS_STRING(args[1]), actual);
         }
     }
     return fig_null();
@@ -433,27 +433,27 @@ static FigValue ft_assertType(FigValue *args, int argc,
 static FigValue ft_assertLength(FigValue *args, int argc,
                                   struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "assertLength(val, len, msg?) expects value and int");
         return fig_null();
     }
-    int expected = (int)args[1].as.integer;
+    int expected = (int)AS_INT(args[1]);
     int actual = -1;
-    if (args[0].type == VAL_LIST) {
-        actual = args[0].as.list->count;
-    } else if (args[0].type == VAL_STRING) {
-        actual = (int)strlen(args[0].as.string);
-    } else if (args[0].type == VAL_OBJECT) {
-        actual = args[0].as.object->count;
+    if (IS_LIST(args[0])) {
+        actual = AS_LIST(args[0])->count;
+    } else if (IS_STRING(args[0])) {
+        actual = (int)strlen(AS_STRING(args[0]));
+    } else if (IS_OBJECT(args[0])) {
+        actual = AS_OBJECT(args[0])->count;
     }
     if (actual == -1) {
         fig_runtime_error(state, 0, "assertLength: value has no length");
         return fig_null();
     }
     if (actual != expected) {
-        if (argc >= 3 && args[2].type == VAL_STRING) {
+        if (argc >= 3 && IS_STRING(args[2])) {
             fig_runtime_error(state, 0, "%s (expected length %d, got %d)",
-                              args[2].as.string, expected, actual);
+                              AS_STRING(args[2]), expected, actual);
         } else {
             fig_runtime_error(state, 0,
                 "assertLength failed: expected %d, got %d", expected, actual);
@@ -466,7 +466,7 @@ static FigValue ft_assertLength(FigValue *args, int argc,
 static FigValue ft_beforeEach(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_FUNCTION) {
+    if (argc < 1 || !IS_FUNCTION(args[0])) {
         fig_runtime_error(state, 0, "beforeEach(fn) expects a function");
         return fig_null();
     }
@@ -480,7 +480,7 @@ static FigValue ft_beforeEach(FigValue *args, int argc,
 static FigValue ft_afterEach(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_FUNCTION) {
+    if (argc < 1 || !IS_FUNCTION(args[0])) {
         fig_runtime_error(state, 0, "afterEach(fn) expects a function");
         return fig_null();
     }
@@ -494,7 +494,7 @@ static FigValue ft_afterEach(FigValue *args, int argc,
 static FigValue ft_beforeAll(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_FUNCTION) {
+    if (argc < 1 || !IS_FUNCTION(args[0])) {
         fig_runtime_error(state, 0, "beforeAll(fn) expects a function");
         return fig_null();
     }
@@ -508,7 +508,7 @@ static FigValue ft_beforeAll(FigValue *args, int argc,
 static FigValue ft_afterAll(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_FUNCTION) {
+    if (argc < 1 || !IS_FUNCTION(args[0])) {
         fig_runtime_error(state, 0, "afterAll(fn) expects a function");
         return fig_null();
     }

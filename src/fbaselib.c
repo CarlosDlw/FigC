@@ -43,11 +43,11 @@ static FigValue builtin_print(FigNode *node, FigState *state) {
     for (int i = 0; i < node->as.call.arg_count; i++) {
         if (node->as.call.args[i]->type == NODE_SPREAD) {
             FigValue spread = fig_eval(node->as.call.args[i]->as.spread.operand, state);
-            if (spread.type == VAL_LIST) {
-                for (int j = 0; j < spread.as.list->count; j++) {
+            if (IS_LIST(spread)) {
+                for (int j = 0; j < AS_LIST(spread)->count; j++) {
                     if (!first) printf("\t");
                     first = 0;
-                    char *s = fig_value_tostring(spread.as.list->items[j]);
+                    char *s = fig_value_tostring(AS_LIST(spread)->items[j]);
                     printf("%s", s);
                     fig_free(s);
                 }
@@ -88,7 +88,7 @@ static FigValue builtin_range(FigNode *node, FigState *state) {
     FigValue args[3];
     for (int i = 0; i < argc; i++) {
         args[i] = fig_eval(node->as.call.args[i], state);
-        if (args[i].type != VAL_INT) {
+        if (!IS_INT(args[i])) {
             fig_runtime_error(state, node->line,
                           "range() arguments must be integers");
             for (int j = 0; j <= i; j++) fig_value_free(&args[j]);
@@ -99,16 +99,16 @@ static FigValue builtin_range(FigNode *node, FigState *state) {
     long long start, stop, step;
     if (argc == 1) {
         start = 0;
-        stop = args[0].as.integer;
+        stop = AS_INT(args[0]);
         step = 1;
     } else if (argc == 2) {
-        start = args[0].as.integer;
-        stop = args[1].as.integer;
+        start = AS_INT(args[0]);
+        stop = AS_INT(args[1]);
         step = 1;
     } else {
-        start = args[0].as.integer;
-        stop = args[1].as.integer;
-        step = args[2].as.integer;
+        start = AS_INT(args[0]);
+        stop = AS_INT(args[1]);
+        step = AS_INT(args[2]);
     }
 
     if (step == 0) {
@@ -135,13 +135,13 @@ static FigValue builtin_enumerate(FigNode *node, FigState *state) {
         return fig_null();
     }
     FigValue arg = fig_eval(node->as.call.args[0], state);
-    if (arg.type != VAL_LIST) {
+    if (!IS_LIST(arg)) {
         fig_runtime_error(state, node->line,
                       "enumerate() argument must be a list");
         fig_value_free(&arg);
         return fig_null();
     }
-    FigList *src = arg.as.list;
+    FigList *src = AS_LIST(arg);
     FigList *result = fig_list_new();
     for (int i = 0; i < src->count; i++) {
         FigList *pair = fig_list_new();
@@ -161,8 +161,8 @@ static FigValue builtin_bool(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "bool", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
     int result;
-    if (v.type == VAL_ENUM) {
-        result = fig_value_truthy(v.as.enumval->value);
+    if (IS_ENUM(v)) {
+        result = fig_value_truthy(AS_ENUM(v)->value);
     } else {
         result = fig_value_truthy(v);
     }
@@ -174,23 +174,23 @@ static FigValue builtin_int(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "int", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
     FigValue result;
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_INT:
             result = v;
             break;
         case VAL_FLOAT:
-            result = fig_int((fig_Integer)v.as.number);
+            result = fig_int((fig_Integer)AS_DOUBLE(v));
             break;
         case VAL_BOOL:
-            result = fig_int(v.as.boolean);
+            result = fig_int(AS_BOOL(v));
             break;
         case VAL_STRING: {
             char *end;
             errno = 0;
-            long long n = strtoll(v.as.string, &end, 10);
-            if (end == v.as.string || *end != '\0' || errno == ERANGE) {
+            long long n = strtoll(AS_STRING(v), &end, 10);
+            if (end == AS_STRING(v) || *end != '\0' || errno == ERANGE) {
                 fig_runtime_error(state, node->line,
-                    "int() cannot convert '%s' to integer", v.as.string);
+                    "int() cannot convert '%s' to integer", AS_STRING(v));
                 fig_value_free(&v);
                 return fig_null();
             }
@@ -198,10 +198,10 @@ static FigValue builtin_int(FigNode *node, FigState *state) {
             break;
         }
         case VAL_ENUM: {
-            FigValue inner = v.as.enumval->value;
-            if (inner.type == VAL_INT)        result = fig_int(inner.as.integer);
-            else if (inner.type == VAL_FLOAT) result = fig_int((fig_Integer)inner.as.number);
-            else if (inner.type == VAL_BOOL)  result = fig_int(inner.as.boolean);
+            FigValue inner = AS_ENUM(v)->value;
+            if (IS_INT(inner))        result = fig_int(AS_INT(inner));
+            else if (IS_DOUBLE(inner)) result = fig_int((fig_Integer)AS_DOUBLE(inner));
+            else if (IS_BOOL(inner))  result = fig_int(AS_BOOL(inner));
             else {
                 fig_runtime_error(state, node->line,
                     "int() cannot convert enum value");
@@ -224,23 +224,23 @@ static FigValue builtin_float(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "float", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
     FigValue result;
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_FLOAT:
             result = v;
             break;
         case VAL_INT:
-            result = fig_float((fig_Number)v.as.integer);
+            result = fig_float((fig_Number)AS_INT(v));
             break;
         case VAL_BOOL:
-            result = fig_float(v.as.boolean ? 1.0 : 0.0);
+            result = fig_float(AS_BOOL(v) ? 1.0 : 0.0);
             break;
         case VAL_STRING: {
             char *end;
             errno = 0;
-            double n = strtod(v.as.string, &end);
-            if (end == v.as.string || *end != '\0' || errno == ERANGE) {
+            double n = strtod(AS_STRING(v), &end);
+            if (end == AS_STRING(v) || *end != '\0' || errno == ERANGE) {
                 fig_runtime_error(state, node->line,
-                    "float() cannot convert '%s' to float", v.as.string);
+                    "float() cannot convert '%s' to float", AS_STRING(v));
                 fig_value_free(&v);
                 return fig_null();
             }
@@ -248,10 +248,10 @@ static FigValue builtin_float(FigNode *node, FigState *state) {
             break;
         }
         case VAL_ENUM: {
-            FigValue inner = v.as.enumval->value;
-            if (inner.type == VAL_FLOAT)      result = fig_float(inner.as.number);
-            else if (inner.type == VAL_INT)   result = fig_float((fig_Number)inner.as.integer);
-            else if (inner.type == VAL_BOOL)  result = fig_float(inner.as.boolean ? 1.0 : 0.0);
+            FigValue inner = AS_ENUM(v)->value;
+            if (IS_DOUBLE(inner))      result = fig_float(AS_DOUBLE(inner));
+            else if (IS_INT(inner))   result = fig_float((fig_Number)AS_INT(inner));
+            else if (IS_BOOL(inner))  result = fig_float(AS_BOOL(inner) ? 1.0 : 0.0);
             else {
                 fig_runtime_error(state, node->line,
                     "float() cannot convert enum value");
@@ -273,8 +273,8 @@ static FigValue builtin_float(FigNode *node, FigState *state) {
 static FigValue builtin_string(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "string", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
-    if (v.type == VAL_ENUM) {
-        char *s = fig_value_tostring(v.as.enumval->value);
+    if (IS_ENUM(v)) {
+        char *s = fig_value_tostring(AS_ENUM(v)->value);
         FigValue result = fig_string(s);
         fig_free(s);
         fig_value_free(&v);
@@ -295,7 +295,7 @@ static FigValue builtin_typeof(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "typeof", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
     const char *name;
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_NULL:       name = "null";       break;
         case VAL_BOOL:       name = "bool";       break;
         case VAL_INT:        name = "int";        break;
@@ -320,13 +320,13 @@ static FigValue builtin_typeof(FigNode *node, FigState *state) {
 static FigValue builtin_parse_int(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "parse_int", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
-    if (v.type != VAL_STRING) {
+    if (!IS_STRING(v)) {
         fig_value_free(&v);
         return fig_null();
     }
     char *end;
     errno = 0;
-    const char *start = v.as.string;
+    const char *start = AS_STRING(v);
     long long n = strtoll(start, &end, 10);
     int ok = (end != start && *end == '\0' && errno != ERANGE);
     fig_value_free(&v);
@@ -337,13 +337,13 @@ static FigValue builtin_parse_int(FigNode *node, FigState *state) {
 static FigValue builtin_parse_float(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "parse_float", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
-    if (v.type != VAL_STRING) {
+    if (!IS_STRING(v)) {
         fig_value_free(&v);
         return fig_null();
     }
     char *end;
     errno = 0;
-    const char *start = v.as.string;
+    const char *start = AS_STRING(v);
     double n = strtod(start, &end);
     int ok = (end != start && *end == '\0' && errno != ERANGE);
     fig_value_free(&v);
@@ -354,7 +354,7 @@ static FigValue builtin_parse_float(FigNode *node, FigState *state) {
 static FigValue builtin_parse_string(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "parse_string", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
-    if (v.type == VAL_STRING) {
+    if (IS_STRING(v)) {
         return v; /* already a string */
     }
     char *s = fig_value_tostring(v);
@@ -371,14 +371,14 @@ static FigValue builtin_parse_string(FigNode *node, FigState *state) {
 static FigValue builtin_parse_bool(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "parse_bool", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
-    if (v.type != VAL_STRING) {
+    if (!IS_STRING(v)) {
         fig_value_free(&v);
         return fig_null();
     }
     int result;
-    if (strcmp(v.as.string, "true") == 0 || strcmp(v.as.string, "1") == 0) {
+    if (strcmp(AS_STRING(v), "true") == 0 || strcmp(AS_STRING(v), "1") == 0) {
         result = 1;
-    } else if (strcmp(v.as.string, "false") == 0 || strcmp(v.as.string, "0") == 0) {
+    } else if (strcmp(AS_STRING(v), "false") == 0 || strcmp(AS_STRING(v), "0") == 0) {
         result = 0;
     } else {
         fig_value_free(&v);
@@ -396,7 +396,7 @@ static FigValue builtin_is_type(FigNode *node, FigState *state,
                                  const char *fname, FigValueType expected) {
     if (!expect_argc(node, state, fname, 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
-    int match = (v.type == expected);
+    int match = (fig_typeof(v) == expected);
     fig_value_free(&v);
     return fig_bool(match);
 }
@@ -436,7 +436,7 @@ static FigValue builtin_is_fn(FigNode *node, FigState *state) {
 static FigValue builtin_is_struct(FigNode *node, FigState *state) {
     if (!expect_argc(node, state, "is_struct", 1)) return fig_null();
     FigValue v = fig_eval(node->as.call.args[0], state);
-    int match = (v.type == VAL_INSTANCE || v.type == VAL_STRUCT_DEF);
+    int match = (IS_INSTANCE(v) || IS_STRUCT_DEF(v));
     fig_value_free(&v);
     return fig_bool(match);
 }

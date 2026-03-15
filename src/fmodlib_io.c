@@ -34,11 +34,11 @@
 static FigValue io_readFile(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.readFile(path) expects a string");
         return fig_null();
     }
-    FILE *f = fopen(args[0].as.string, "rb");
+    FILE *f = fopen(AS_STRING(args[0]), "rb");
     if (!f) return fig_null();
 
     fseek(f, 0, SEEK_END);
@@ -59,11 +59,11 @@ static FigValue io_readFile(FigValue *args, int argc,
 static FigValue io_readLines(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.readLines(path) expects a string");
         return fig_null();
     }
-    FILE *f = fopen(args[0].as.string, "r");
+    FILE *f = fopen(AS_STRING(args[0]), "r");
     if (!f) return fig_null();
 
     FigList *list = fig_list_new();
@@ -83,11 +83,11 @@ static FigValue io_readLines(FigValue *args, int argc,
 static FigValue io_readBytes(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.readBytes(path) expects a string");
         return fig_null();
     }
-    FILE *f = fopen(args[0].as.string, "rb");
+    FILE *f = fopen(AS_STRING(args[0]), "rb");
     if (!f) return fig_null();
 
     FigList *list = fig_list_new();
@@ -107,14 +107,14 @@ static FigValue io_readBytes(FigValue *args, int argc,
 static FigValue io_writeFile(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "io.writeFile(path, content) expects two strings");
         return fig_bool(0);
     }
-    FILE *f = fopen(args[0].as.string, "wb");
+    FILE *f = fopen(AS_STRING(args[0]), "wb");
     if (!f) return fig_bool(0);
-    int len = (int)strlen(args[1].as.string);
-    int written = (int)fwrite(args[1].as.string, 1, (size_t)len, f);
+    int len = (int)strlen(AS_STRING(args[1]));
+    int written = (int)fwrite(AS_STRING(args[1]), 1, (size_t)len, f);
     fclose(f);
     return fig_bool(written == len);
 }
@@ -123,14 +123,14 @@ static FigValue io_writeFile(FigValue *args, int argc,
 static FigValue io_appendFile(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "io.appendFile(path, content) expects two strings");
         return fig_bool(0);
     }
-    FILE *f = fopen(args[0].as.string, "ab");
+    FILE *f = fopen(AS_STRING(args[0]), "ab");
     if (!f) return fig_bool(0);
-    int len = (int)strlen(args[1].as.string);
-    int written = (int)fwrite(args[1].as.string, 1, (size_t)len, f);
+    int len = (int)strlen(AS_STRING(args[1]));
+    int written = (int)fwrite(AS_STRING(args[1]), 1, (size_t)len, f);
     fclose(f);
     return fig_bool(written == len);
 }
@@ -139,13 +139,13 @@ static FigValue io_appendFile(FigValue *args, int argc,
 static FigValue io_writeLines(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "io.writeLines(path, lines) expects a string and a list");
         return fig_bool(0);
     }
-    FILE *f = fopen(args[0].as.string, "w");
+    FILE *f = fopen(AS_STRING(args[0]), "w");
     if (!f) return fig_bool(0);
-    FigList *list = args[1].as.list;
+    FigList *list = AS_LIST(args[1]);
     for (int i = 0; i < list->count; i++) {
         char *s = fig_value_tostring(list->items[i]);
         fputs(s, f);
@@ -160,16 +160,16 @@ static FigValue io_writeLines(FigValue *args, int argc,
 static FigValue io_writeBytes(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "io.writeBytes(path, bytes) expects a string and a list");
         return fig_bool(0);
     }
-    FILE *f = fopen(args[0].as.string, "wb");
+    FILE *f = fopen(AS_STRING(args[0]), "wb");
     if (!f) return fig_bool(0);
-    FigList *list = args[1].as.list;
+    FigList *list = AS_LIST(args[1]);
     for (int i = 0; i < list->count; i++) {
-        if (list->items[i].type == VAL_INT) {
-            unsigned char b = (unsigned char)(list->items[i].as.integer & 0xFF);
+        if (IS_INT(list->items[i])) {
+            unsigned char b = (unsigned char)(AS_INT(list->items[i]) & 0xFF);
             fwrite(&b, 1, 1, f);
         }
     }
@@ -185,24 +185,24 @@ static FigValue io_writeBytes(FigValue *args, int argc,
 static FigValue io_exists(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.exists(path) expects a string");
         return fig_bool(0);
     }
     struct stat st;
-    return fig_bool(stat(args[0].as.string, &st) == 0);
+    return fig_bool(stat(AS_STRING(args[0]), &st) == 0);
 }
 
 /* io.isFile(path) → bool */
 static FigValue io_isFile(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.isFile(path) expects a string");
         return fig_bool(0);
     }
     struct stat st;
-    if (stat(args[0].as.string, &st) != 0) return fig_bool(0);
+    if (stat(AS_STRING(args[0]), &st) != 0) return fig_bool(0);
     return fig_bool(S_ISREG(st.st_mode));
 }
 
@@ -210,12 +210,12 @@ static FigValue io_isFile(FigValue *args, int argc,
 static FigValue io_isDir(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.isDir(path) expects a string");
         return fig_bool(0);
     }
     struct stat st;
-    if (stat(args[0].as.string, &st) != 0) return fig_bool(0);
+    if (stat(AS_STRING(args[0]), &st) != 0) return fig_bool(0);
     return fig_bool(S_ISDIR(st.st_mode));
 }
 
@@ -223,12 +223,12 @@ static FigValue io_isDir(FigValue *args, int argc,
 static FigValue io_fileSize(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.fileSize(path) expects a string");
         return fig_int(-1);
     }
     struct stat st;
-    if (stat(args[0].as.string, &st) != 0) return fig_int(-1);
+    if (stat(AS_STRING(args[0]), &st) != 0) return fig_int(-1);
     return fig_int((fig_Integer)st.st_size);
 }
 
@@ -236,12 +236,12 @@ static FigValue io_fileSize(FigValue *args, int argc,
 static FigValue io_stat_fn(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.stat(path) expects a string");
         return fig_null();
     }
     struct stat st;
-    if (stat(args[0].as.string, &st) != 0) return fig_null();
+    if (stat(AS_STRING(args[0]), &st) != 0) return fig_null();
 
     FigObject *obj = fig_object_new();
     fig_object_set(obj, "size", fig_int((fig_Integer)st.st_size));
@@ -262,24 +262,24 @@ static FigValue io_stat_fn(FigValue *args, int argc,
 static FigValue io_rename_fn(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "io.rename(old, new) expects two strings");
         return fig_bool(0);
     }
-    return fig_bool(rename(args[0].as.string, args[1].as.string) == 0);
+    return fig_bool(rename(AS_STRING(args[0]), AS_STRING(args[1])) == 0);
 }
 
 /* io.copy(src, dst) → bool */
 static FigValue io_copy(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "io.copy(src, dst) expects two strings");
         return fig_bool(0);
     }
-    FILE *src = fopen(args[0].as.string, "rb");
+    FILE *src = fopen(AS_STRING(args[0]), "rb");
     if (!src) return fig_bool(0);
-    FILE *dst = fopen(args[1].as.string, "wb");
+    FILE *dst = fopen(AS_STRING(args[1]), "wb");
     if (!dst) { fclose(src); return fig_bool(0); }
 
     char buf[4096];
@@ -300,33 +300,33 @@ static FigValue io_copy(FigValue *args, int argc,
 static FigValue io_remove_fn(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.remove(path) expects a string");
         return fig_bool(0);
     }
-    return fig_bool(remove(args[0].as.string) == 0);
+    return fig_bool(remove(AS_STRING(args[0])) == 0);
 }
 
 /* io.mkdir(path) → bool */
 static FigValue io_mkdir(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.mkdir(path) expects a string");
         return fig_bool(0);
     }
-    return fig_bool(mkdir(args[0].as.string, 0755) == 0);
+    return fig_bool(mkdir(AS_STRING(args[0]), 0755) == 0);
 }
 
 /* io.rmdir(path) → bool */
 static FigValue io_rmdir(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.rmdir(path) expects a string");
         return fig_bool(0);
     }
-    return fig_bool(rmdir(args[0].as.string) == 0);
+    return fig_bool(rmdir(AS_STRING(args[0])) == 0);
 }
 
 /* ================================================================
@@ -337,11 +337,11 @@ static FigValue io_rmdir(FigValue *args, int argc,
 static FigValue io_listDir(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.listDir(path) expects a string");
         return fig_null();
     }
-    DIR *d = opendir(args[0].as.string);
+    DIR *d = opendir(AS_STRING(args[0]));
     if (!d) return fig_null();
 
     FigList *list = fig_list_new();
@@ -359,13 +359,13 @@ static FigValue io_listDir(FigValue *args, int argc,
 static FigValue io_glob_fn(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.glob(pattern) expects a string");
         return fig_list(fig_list_new());
     }
     glob_t g;
     FigList *list = fig_list_new();
-    int ret = glob(args[0].as.string, GLOB_NOSORT, NULL, &g);
+    int ret = glob(AS_STRING(args[0]), GLOB_NOSORT, NULL, &g);
     if (ret == 0) {
         for (size_t i = 0; i < g.gl_pathc; i++) {
             fig_list_push(list, fig_string(g.gl_pathv[i]));
@@ -383,16 +383,16 @@ static FigValue io_glob_fn(FigValue *args, int argc,
 static FigValue io_absPath(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.absPath(path) expects a string");
         return fig_null();
     }
     char resolved[PATH_MAX + PATH_MAX];
-    if (realpath(args[0].as.string, resolved) == NULL) {
+    if (realpath(AS_STRING(args[0]), resolved) == NULL) {
         /* If file does not exist, build an absolute path manually */
         char cwd[PATH_MAX];
         if (getcwd(cwd, sizeof(cwd)) == NULL) return fig_null();
-        snprintf(resolved, sizeof(resolved), "%s/%s", cwd, args[0].as.string);
+        snprintf(resolved, sizeof(resolved), "%s/%s", cwd, AS_STRING(args[0]));
     }
     return fig_string(resolved);
 }
@@ -401,12 +401,12 @@ static FigValue io_absPath(FigValue *args, int argc,
 static FigValue io_baseName(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.baseName(path) expects a string");
         return fig_null();
     }
     /* basename() may modify its argument, so we copy */
-    char *tmp = fig_strdup(args[0].as.string);
+    char *tmp = fig_strdup(AS_STRING(args[0]));
     char *base = basename(tmp);
     FigValue result = fig_string(base);
     fig_free(tmp);
@@ -417,11 +417,11 @@ static FigValue io_baseName(FigValue *args, int argc,
 static FigValue io_dirName(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.dirName(path) expects a string");
         return fig_null();
     }
-    char *tmp = fig_strdup(args[0].as.string);
+    char *tmp = fig_strdup(AS_STRING(args[0]));
     char *dir = dirname(tmp);
     FigValue result = fig_string(dir);
     fig_free(tmp);
@@ -432,12 +432,12 @@ static FigValue io_dirName(FigValue *args, int argc,
 static FigValue io_extension(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "io.extension(path) expects a string");
         return fig_string("");
     }
     /* Find last '.' after last '/' */
-    const char *path = args[0].as.string;
+    const char *path = AS_STRING(args[0]);
     const char *slash = strrchr(path, '/');
     const char *dot = strrchr(path, '.');
 
@@ -456,16 +456,16 @@ static FigValue io_join(FigValue *args, int argc,
     /* Calculate total length */
     int total = 0;
     for (int i = 0; i < argc; i++) {
-        if (args[i].type == VAL_STRING)
-            total += (int)strlen(args[i].as.string) + 1; /* +1 for separator */
+        if (IS_STRING(args[i]))
+            total += (int)strlen(AS_STRING(args[i])) + 1; /* +1 for separator */
     }
 
     char *buf = fig_alloc(total + 1);
     int pos = 0;
 
     for (int i = 0; i < argc; i++) {
-        if (args[i].type != VAL_STRING) continue;
-        const char *part = args[i].as.string;
+        if (!IS_STRING(args[i])) continue;
+        const char *part = AS_STRING(args[i]);
         int plen = (int)strlen(part);
         if (plen == 0) continue;
 
@@ -493,8 +493,8 @@ static FigValue io_join(FigValue *args, int argc,
 static FigValue io_input(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc > 0 && args[0].type == VAL_STRING) {
-        fputs(args[0].as.string, stdout);
+    if (argc > 0 && IS_STRING(args[0])) {
+        fputs(AS_STRING(args[0]), stdout);
         fflush(stdout);
     }
     char line[8192];
@@ -526,8 +526,8 @@ static FigValue io_tempFile(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
     const char *prefix = "fig_";
-    if (argc > 0 && args[0].type == VAL_STRING) {
-        prefix = args[0].as.string;
+    if (argc > 0 && IS_STRING(args[0])) {
+        prefix = AS_STRING(args[0]);
     }
     const char *tmp = getenv("TMPDIR");
     if (!tmp) tmp = "/tmp";

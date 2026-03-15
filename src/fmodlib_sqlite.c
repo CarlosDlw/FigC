@@ -33,10 +33,10 @@ static FigValue wrap_db(sqlite3 *db) {
 
 /* Extract sqlite3* from a FigValue (expects VAL_OBJECT) */
 static sqlite3 *unwrap_db(FigValue v) {
-    if (v.type != VAL_OBJECT) return NULL;
-    FigValue *p = fig_object_get(v.as.object, DB_KEY);
-    if (!p || p->type != VAL_INT) return NULL;
-    return (sqlite3 *)(uintptr_t)p->as.integer;
+    if (!IS_OBJECT(v)) return NULL;
+    FigValue *p = fig_object_get(AS_OBJECT(v), DB_KEY);
+    if (!p || !IS_INT(*p)) return NULL;
+    return (sqlite3 *)(uintptr_t)AS_INT(*p);
 }
 
 /* Wrap a sqlite3_stmt* pointer into a FigObject */
@@ -48,10 +48,10 @@ static FigValue wrap_stmt(sqlite3_stmt *stmt) {
 
 /* Extract sqlite3_stmt* from a FigValue */
 static sqlite3_stmt *unwrap_stmt(FigValue v) {
-    if (v.type != VAL_OBJECT) return NULL;
-    FigValue *p = fig_object_get(v.as.object, STMT_KEY);
-    if (!p || p->type != VAL_INT) return NULL;
-    return (sqlite3_stmt *)(uintptr_t)p->as.integer;
+    if (!IS_OBJECT(v)) return NULL;
+    FigValue *p = fig_object_get(AS_OBJECT(v), STMT_KEY);
+    if (!p || !IS_INT(*p)) return NULL;
+    return (sqlite3_stmt *)(uintptr_t)AS_INT(*p);
 }
 
 /* Bind FigC list parameters to a prepared statement.
@@ -61,19 +61,19 @@ static int bind_params(sqlite3_stmt *stmt, FigList *params) {
         FigValue v = params->items[i];
         int idx = i + 1;
         int rc;
-        switch (v.type) {
+        switch (fig_typeof(v)) {
             case VAL_INT:
-                rc = sqlite3_bind_int64(stmt, idx, (sqlite3_int64)v.as.integer);
+                rc = sqlite3_bind_int64(stmt, idx, (sqlite3_int64)AS_INT(v));
                 break;
             case VAL_FLOAT:
-                rc = sqlite3_bind_double(stmt, idx, v.as.number);
+                rc = sqlite3_bind_double(stmt, idx, AS_DOUBLE(v));
                 break;
             case VAL_STRING:
-                rc = sqlite3_bind_text(stmt, idx, v.as.string, -1,
+                rc = sqlite3_bind_text(stmt, idx, AS_STRING(v), -1,
                                        SQLITE_TRANSIENT);
                 break;
             case VAL_BOOL:
-                rc = sqlite3_bind_int(stmt, idx, v.as.boolean ? 1 : 0);
+                rc = sqlite3_bind_int(stmt, idx, AS_BOOL(v) ? 1 : 0);
                 break;
             case VAL_NULL:
             default:
@@ -131,12 +131,12 @@ static FigValue row_to_object(sqlite3_stmt *stmt) {
 static FigValue sq_open(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "sqlite.open(path) expects a string");
         return fig_null();
     }
     sqlite3 *db = NULL;
-    int rc = sqlite3_open(args[0].as.string, &db);
+    int rc = sqlite3_open(AS_STRING(args[0]), &db);
     if (rc != SQLITE_OK) {
         const char *err = db ? sqlite3_errmsg(db) : "failed to open";
         fig_runtime_error(state, 0, "sqlite.open: %s", err);
@@ -189,7 +189,7 @@ static int exec_callback(void *data, int ncols, char **values, char **names) {
 static FigValue sq_exec(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.exec(db, sql)");
         return fig_null();
     }
@@ -201,7 +201,7 @@ static FigValue sq_exec(FigValue *args, int argc,
     ExecCtx ctx;
     ctx.results = fig_list_new();
     char *errmsg = NULL;
-    int rc = sqlite3_exec(db, args[1].as.string, exec_callback, &ctx, &errmsg);
+    int rc = sqlite3_exec(db, AS_STRING(args[1]), exec_callback, &ctx, &errmsg);
     if (rc != SQLITE_OK) {
         fig_runtime_error(state, 0, "sqlite.exec: %s",
                           errmsg ? errmsg : sqlite3_errmsg(db));
@@ -219,7 +219,7 @@ static FigValue sq_exec(FigValue *args, int argc,
 static FigValue sq_query(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.query(db, sql, params?)");
         return fig_null();
     }
@@ -229,14 +229,14 @@ static FigValue sq_query(FigValue *args, int argc,
         return fig_null();
     }
     sqlite3_stmt *stmt = NULL;
-    int rc = sqlite3_prepare_v2(db, args[1].as.string, -1, &stmt, NULL);
+    int rc = sqlite3_prepare_v2(db, AS_STRING(args[1]), -1, &stmt, NULL);
     if (rc != SQLITE_OK) {
         fig_runtime_error(state, 0, "sqlite.query: %s", sqlite3_errmsg(db));
         return fig_null();
     }
     /* Bind parameters if provided */
-    if (argc >= 3 && args[2].type == VAL_LIST) {
-        rc = bind_params(stmt, args[2].as.list);
+    if (argc >= 3 && IS_LIST(args[2])) {
+        rc = bind_params(stmt, AS_LIST(args[2]));
         if (rc != SQLITE_OK) {
             fig_runtime_error(state, 0, "sqlite.query bind: %s",
                               sqlite3_errmsg(db));
@@ -265,7 +265,7 @@ static FigValue sq_query(FigValue *args, int argc,
 static FigValue sq_query_one(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.queryOne(db, sql, params?)");
         return fig_null();
     }
@@ -275,13 +275,13 @@ static FigValue sq_query_one(FigValue *args, int argc,
         return fig_null();
     }
     sqlite3_stmt *stmt = NULL;
-    int rc = sqlite3_prepare_v2(db, args[1].as.string, -1, &stmt, NULL);
+    int rc = sqlite3_prepare_v2(db, AS_STRING(args[1]), -1, &stmt, NULL);
     if (rc != SQLITE_OK) {
         fig_runtime_error(state, 0, "sqlite.queryOne: %s", sqlite3_errmsg(db));
         return fig_null();
     }
-    if (argc >= 3 && args[2].type == VAL_LIST) {
-        rc = bind_params(stmt, args[2].as.list);
+    if (argc >= 3 && IS_LIST(args[2])) {
+        rc = bind_params(stmt, AS_LIST(args[2]));
         if (rc != SQLITE_OK) {
             fig_runtime_error(state, 0, "sqlite.queryOne bind: %s",
                               sqlite3_errmsg(db));
@@ -306,7 +306,7 @@ static FigValue sq_query_one(FigValue *args, int argc,
 static FigValue sq_run(FigValue *args, int argc,
                        struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.run(db, sql, params?)");
         return fig_null();
     }
@@ -316,13 +316,13 @@ static FigValue sq_run(FigValue *args, int argc,
         return fig_null();
     }
     sqlite3_stmt *stmt = NULL;
-    int rc = sqlite3_prepare_v2(db, args[1].as.string, -1, &stmt, NULL);
+    int rc = sqlite3_prepare_v2(db, AS_STRING(args[1]), -1, &stmt, NULL);
     if (rc != SQLITE_OK) {
         fig_runtime_error(state, 0, "sqlite.run: %s", sqlite3_errmsg(db));
         return fig_null();
     }
-    if (argc >= 3 && args[2].type == VAL_LIST) {
-        rc = bind_params(stmt, args[2].as.list);
+    if (argc >= 3 && IS_LIST(args[2])) {
+        rc = bind_params(stmt, AS_LIST(args[2]));
         if (rc != SQLITE_OK) {
             fig_runtime_error(state, 0, "sqlite.run bind: %s",
                               sqlite3_errmsg(db));
@@ -350,7 +350,7 @@ static FigValue sq_run(FigValue *args, int argc,
 static FigValue sq_prepare(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.prepare(db, sql)");
         return fig_null();
     }
@@ -360,7 +360,7 @@ static FigValue sq_prepare(FigValue *args, int argc,
         return fig_null();
     }
     sqlite3_stmt *stmt = NULL;
-    int rc = sqlite3_prepare_v2(db, args[1].as.string, -1, &stmt, NULL);
+    int rc = sqlite3_prepare_v2(db, AS_STRING(args[1]), -1, &stmt, NULL);
     if (rc != SQLITE_OK) {
         fig_runtime_error(state, 0, "sqlite.prepare: %s", sqlite3_errmsg(db));
         return fig_null();
@@ -374,7 +374,7 @@ static FigValue sq_prepare(FigValue *args, int argc,
 static FigValue sq_bind(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "sqlite.bind(stmt, params)");
         return fig_null();
     }
@@ -385,7 +385,7 @@ static FigValue sq_bind(FigValue *args, int argc,
     }
     sqlite3_reset(stmt);
     sqlite3_clear_bindings(stmt);
-    int rc = bind_params(stmt, args[1].as.list);
+    int rc = bind_params(stmt, AS_LIST(args[1]));
     return fig_bool(rc == SQLITE_OK);
 }
 
@@ -520,20 +520,20 @@ static FigValue sq_version(FigValue *args, int argc,
 static FigValue sq_exists(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.exists(db, sql, params?)");
         return fig_bool(0);
     }
     sqlite3 *db = unwrap_db(args[0]);
     if (!db) return fig_bool(0);
     sqlite3_stmt *stmt = NULL;
-    int rc = sqlite3_prepare_v2(db, args[1].as.string, -1, &stmt, NULL);
+    int rc = sqlite3_prepare_v2(db, AS_STRING(args[1]), -1, &stmt, NULL);
     if (rc != SQLITE_OK) {
         fig_runtime_error(state, 0, "sqlite.exists: %s", sqlite3_errmsg(db));
         return fig_bool(0);
     }
-    if (argc >= 3 && args[2].type == VAL_LIST) {
-        bind_params(stmt, args[2].as.list);
+    if (argc >= 3 && IS_LIST(args[2])) {
+        bind_params(stmt, AS_LIST(args[2]));
     }
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
@@ -544,7 +544,7 @@ static FigValue sq_exists(FigValue *args, int argc,
 static FigValue sq_table_exists(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.tableExists(db, name)");
         return fig_bool(0);
     }
@@ -555,7 +555,7 @@ static FigValue sq_table_exists(FigValue *args, int argc,
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
     if (rc != SQLITE_OK) return fig_bool(0);
-    sqlite3_bind_text(stmt, 1, args[1].as.string, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 1, AS_STRING(args[1]), -1, SQLITE_TRANSIENT);
     rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     return fig_bool(rc == SQLITE_ROW);
@@ -587,7 +587,7 @@ static FigValue sq_tables(FigValue *args, int argc,
 static FigValue sq_columns(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.columns(db, table)");
         return fig_null();
     }
@@ -597,7 +597,7 @@ static FigValue sq_columns(FigValue *args, int argc,
     /* Build PRAGMA query — table_info is safe with bound name */
     char sql[256];
     snprintf(sql, sizeof(sql), "PRAGMA table_info(\"%s\")",
-             args[1].as.string);
+             AS_STRING(args[1]));
 
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
@@ -625,7 +625,7 @@ static FigValue sq_columns(FigValue *args, int argc,
 static FigValue sq_count(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.count(db, table)");
         return fig_int(0);
     }
@@ -634,7 +634,7 @@ static FigValue sq_count(FigValue *args, int argc,
 
     char sql[256];
     snprintf(sql, sizeof(sql), "SELECT COUNT(*) FROM \"%s\"",
-             args[1].as.string);
+             AS_STRING(args[1]));
 
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
@@ -655,7 +655,7 @@ static FigValue sq_count(FigValue *args, int argc,
 static FigValue sq_backup(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "sqlite.backup(db, path)");
         return fig_bool(0);
     }
@@ -663,7 +663,7 @@ static FigValue sq_backup(FigValue *args, int argc,
     if (!src_db) return fig_bool(0);
 
     sqlite3 *dst_db = NULL;
-    int rc = sqlite3_open(args[1].as.string, &dst_db);
+    int rc = sqlite3_open(AS_STRING(args[1]), &dst_db);
     if (rc != SQLITE_OK) {
         if (dst_db) sqlite3_close(dst_db);
         return fig_bool(0);

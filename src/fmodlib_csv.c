@@ -73,19 +73,19 @@ static void cb_free(CsvBuf *cb) {
 ** ================================================================ */
 
 static char get_delimiter(FigValue *args, int argc, int opts_idx) {
-    if (argc > opts_idx && args[opts_idx].type == VAL_OBJECT) {
-        FigValue *d = fig_object_get(args[opts_idx].as.object, "delimiter");
-        if (d && d->type == VAL_STRING && d->as.string[0] != '\0')
-            return d->as.string[0];
+    if (argc > opts_idx && IS_OBJECT(args[opts_idx])) {
+        FigValue *d = fig_object_get(AS_OBJECT(args[opts_idx]), "delimiter");
+        if (d && IS_STRING(*d) && AS_STRING(*d)[0] != '\0')
+            return AS_STRING(*d)[0];
     }
     return ',';
 }
 
 static char get_quote(FigValue *args, int argc, int opts_idx) {
-    if (argc > opts_idx && args[opts_idx].type == VAL_OBJECT) {
-        FigValue *q = fig_object_get(args[opts_idx].as.object, "quote");
-        if (q && q->type == VAL_STRING && q->as.string[0] != '\0')
-            return q->as.string[0];
+    if (argc > opts_idx && IS_OBJECT(args[opts_idx])) {
+        FigValue *q = fig_object_get(AS_OBJECT(args[opts_idx]), "quote");
+        if (q && IS_STRING(*q) && AS_STRING(*q)[0] != '\0')
+            return AS_STRING(*q)[0];
     }
     return '"';
 }
@@ -201,17 +201,17 @@ static void write_field(CsvBuf *cb, const char *s, char delim, char quote) {
 
 /* Convert a FigValue to a string representation for CSV */
 static const char *value_to_str(FigValue v, char *buf, size_t bufsz) {
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_STRING:
-            return v.as.string;
+            return AS_STRING(v);
         case VAL_INT:
-            snprintf(buf, bufsz, "%lld", v.as.integer);
+            snprintf(buf, bufsz, "%lld", AS_INT(v));
             return buf;
         case VAL_FLOAT:
-            snprintf(buf, bufsz, "%.14g", v.as.number);
+            snprintf(buf, bufsz, "%.14g", AS_DOUBLE(v));
             return buf;
         case VAL_BOOL:
-            return v.as.boolean ? "true" : "false";
+            return AS_BOOL(v) ? "true" : "false";
         case VAL_NULL:
             return "";
         default:
@@ -225,13 +225,13 @@ static const char *value_to_str(FigValue v, char *buf, size_t bufsz) {
 static FigValue csv_parse(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "csv.parse(str, opts?) expects a string");
         return fig_null();
     }
     char delim = get_delimiter(args, argc, 1);
     char quote = get_quote(args, argc, 1);
-    const char *src = args[0].as.string;
+    const char *src = AS_STRING(args[0]);
     int len = (int)strlen(src);
 
     FigList *rows = csv_parse_impl(src, len, delim, quote);
@@ -244,28 +244,28 @@ static FigValue csv_parse(FigValue *args, int argc,
 static FigValue csv_parse_with_header(FigValue *args, int argc,
                                       struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0,
             "csv.parseWithHeader(str, opts?) expects a string");
         return fig_null();
     }
     char delim = get_delimiter(args, argc, 1);
     char quote = get_quote(args, argc, 1);
-    const char *src = args[0].as.string;
+    const char *src = AS_STRING(args[0]);
     int len = (int)strlen(src);
 
     FigList *raw = csv_parse_impl(src, len, delim, quote);
     if (raw->count < 1) return fig_list(fig_list_new());
 
     /* First row is the header */
-    FigList *header = raw->items[0].as.list;
+    FigList *header = AS_LIST(raw->items[0]);
 
     FigList *result = fig_list_new();
     for (int r = 1; r < raw->count; r++) {
-        FigList *row = raw->items[r].as.list;
+        FigList *row = AS_LIST(raw->items[r]);
         FigObject *obj = fig_object_new();
         for (int c = 0; c < header->count; c++) {
-            const char *key = header->items[c].as.string;
+            const char *key = AS_STRING(header->items[c]);
             FigValue val = (c < row->count) ? row->items[c] : fig_string("");
             fig_object_set(obj, key, val);
         }
@@ -280,22 +280,22 @@ static FigValue csv_parse_with_header(FigValue *args, int argc,
 static FigValue csv_stringify(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0,
             "csv.stringify(rows, opts?) expects a list");
         return fig_null();
     }
     char delim = get_delimiter(args, argc, 1);
     char quote = get_quote(args, argc, 1);
-    FigList *rows = args[0].as.list;
+    FigList *rows = AS_LIST(args[0]);
 
     CsvBuf cb;
     cb_init(&cb);
     char numbuf[64];
 
     for (int r = 0; r < rows->count; r++) {
-        if (rows->items[r].type != VAL_LIST) continue;
-        FigList *row = rows->items[r].as.list;
+        if (!IS_LIST(rows->items[r])) continue;
+        FigList *row = AS_LIST(rows->items[r]);
         for (int c = 0; c < row->count; c++) {
             if (c > 0) cb_append_char(&cb, delim);
             const char *s = value_to_str(row->items[c], numbuf, sizeof(numbuf));
@@ -319,24 +319,24 @@ static FigValue csv_stringify_with_header(FigValue *args, int argc,
                                           struct FigState *state,
                                           void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0,
             "csv.stringifyWithHeader(rows, opts?) expects a list of objects");
         return fig_null();
     }
     char delim = get_delimiter(args, argc, 1);
     char quote = get_quote(args, argc, 1);
-    FigList *rows = args[0].as.list;
+    FigList *rows = AS_LIST(args[0]);
 
     if (rows->count == 0) return fig_string("");
 
     /* First object determines headers */
-    if (rows->items[0].type != VAL_OBJECT) {
+    if (!IS_OBJECT(rows->items[0])) {
         fig_runtime_error(state, 0,
             "csv.stringifyWithHeader: first item must be an object");
         return fig_null();
     }
-    FigObject *first = rows->items[0].as.object;
+    FigObject *first = AS_OBJECT(rows->items[0]);
 
     CsvBuf cb;
     cb_init(&cb);
@@ -351,8 +351,8 @@ static FigValue csv_stringify_with_header(FigValue *args, int argc,
 
     /* Write data rows */
     for (int r = 0; r < rows->count; r++) {
-        if (rows->items[r].type != VAL_OBJECT) continue;
-        FigObject *obj = rows->items[r].as.object;
+        if (!IS_OBJECT(rows->items[r])) continue;
+        FigObject *obj = AS_OBJECT(rows->items[r]);
         for (int c = 0; c < first->count; c++) {
             if (c > 0) cb_append_char(&cb, delim);
             FigValue *val = fig_object_get(obj, first->keys[c]);
@@ -375,7 +375,7 @@ static FigValue csv_stringify_with_header(FigValue *args, int argc,
 static FigValue csv_read_file(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0,
             "csv.readFile(path, opts?) expects a string path");
         return fig_null();
@@ -383,10 +383,10 @@ static FigValue csv_read_file(FigValue *args, int argc,
     char delim = get_delimiter(args, argc, 1);
     char quote = get_quote(args, argc, 1);
 
-    FILE *fp = fopen(args[0].as.string, "r");
+    FILE *fp = fopen(AS_STRING(args[0]), "r");
     if (!fp) {
         fig_runtime_error(state, 0, "csv.readFile: cannot open '%s'",
-                          args[0].as.string);
+                          AS_STRING(args[0]));
         return fig_null();
     }
 
@@ -410,20 +410,20 @@ static FigValue csv_read_file(FigValue *args, int argc,
 static FigValue csv_write_file(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING
-                  || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_STRING(args[0])
+                  || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0,
             "csv.writeFile(path, rows, opts?) expects (string, list)");
         return fig_bool(0);
     }
     char delim = get_delimiter(args, argc, 2);
     char quote = get_quote(args, argc, 2);
-    FigList *rows = args[1].as.list;
+    FigList *rows = AS_LIST(args[1]);
 
-    FILE *fp = fopen(args[0].as.string, "w");
+    FILE *fp = fopen(AS_STRING(args[0]), "w");
     if (!fp) {
         fig_runtime_error(state, 0, "csv.writeFile: cannot open '%s'",
-                          args[0].as.string);
+                          AS_STRING(args[0]));
         return fig_bool(0);
     }
 
@@ -432,8 +432,8 @@ static FigValue csv_write_file(FigValue *args, int argc,
     cb_init(&cb);
 
     for (int r = 0; r < rows->count; r++) {
-        if (rows->items[r].type != VAL_LIST) continue;
-        FigList *row = rows->items[r].as.list;
+        if (!IS_LIST(rows->items[r])) continue;
+        FigList *row = AS_LIST(rows->items[r]);
         cb.len = 0;
         cb.buf[0] = '\0';
         for (int c = 0; c < row->count; c++) {
@@ -456,14 +456,14 @@ static FigValue csv_write_file(FigValue *args, int argc,
 static FigValue csv_headers(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0,
             "csv.headers(str, opts?) expects a string");
         return fig_null();
     }
     char delim = get_delimiter(args, argc, 1);
     char quote = get_quote(args, argc, 1);
-    const char *src = args[0].as.string;
+    const char *src = AS_STRING(args[0]);
     int len = (int)strlen(src);
 
     FigList *rows = csv_parse_impl(src, len, delim, quote);
@@ -477,14 +477,14 @@ static FigValue csv_headers(FigValue *args, int argc,
 static FigValue csv_count(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0,
             "csv.count(str, opts?) expects a string");
         return fig_int(0);
     }
     char delim = get_delimiter(args, argc, 1);
     char quote = get_quote(args, argc, 1);
-    const char *src = args[0].as.string;
+    const char *src = AS_STRING(args[0]);
     int len = (int)strlen(src);
 
     FigList *rows = csv_parse_impl(src, len, delim, quote);

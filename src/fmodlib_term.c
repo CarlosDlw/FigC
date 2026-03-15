@@ -340,11 +340,11 @@ static FigValue buf_method_set(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)state;
     TermBuffer *b = (TermBuffer *)udata;
-    if (argc < 3 || args[0].type != VAL_INT || args[1].type != VAL_INT
-        || args[2].type != VAL_STRING)
+    if (argc < 3 || !IS_INT(args[0]) || !IS_INT(args[1])
+        || !IS_STRING(args[2]))
         return fig_null();
-    termbuf_set(b, (int)args[0].as.integer, (int)args[1].as.integer,
-                args[2].as.string[0]);
+    termbuf_set(b, (int)AS_INT(args[0]), (int)AS_INT(args[1]),
+                AS_STRING(args[2])[0]);
     return fig_null();
 }
 
@@ -359,8 +359,8 @@ static FigValue buf_method_fill(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)state;
     TermBuffer *b = (TermBuffer *)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) return fig_null();
-    termbuf_fill(b, args[0].as.string[0]);
+    if (argc < 1 || !IS_STRING(args[0])) return fig_null();
+    termbuf_fill(b, AS_STRING(args[0])[0]);
     return fig_null();
 }
 
@@ -368,14 +368,14 @@ static FigValue buf_method_copy(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)state;
     TermBuffer *dst = (TermBuffer *)udata;
-    if (argc < 3 || args[0].type != VAL_OBJECT
-        || args[1].type != VAL_INT || args[2].type != VAL_INT)
+    if (argc < 3 || !IS_OBJECT(args[0])
+        || !IS_INT(args[1]) || !IS_INT(args[2]))
         return fig_null();
     /* Look for _termbuf pointer inside the source object */
-    FigValue *ptr_val = fig_object_get(args[0].as.object, "_termbuf");
-    if (!ptr_val || ptr_val->type != VAL_INT) return fig_null();
-    TermBuffer *src = (TermBuffer *)(intptr_t)ptr_val->as.integer;
-    termbuf_copy(dst, src, (int)args[1].as.integer, (int)args[2].as.integer);
+    FigValue *ptr_val = fig_object_get(AS_OBJECT(args[0]), "_termbuf");
+    if (!ptr_val || !IS_INT(*ptr_val)) return fig_null();
+    TermBuffer *src = (TermBuffer *)(intptr_t)AS_INT(*ptr_val);
+    termbuf_copy(dst, src, (int)AS_INT(args[1]), (int)AS_INT(args[2]));
     return fig_null();
 }
 
@@ -424,18 +424,18 @@ static FigValue tm_isRaw(FigValue *args, int argc,
 static FigValue tm_write(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) return fig_null();
+    if (argc < 1 || !IS_STRING(args[0])) return fig_null();
     emit_style();
-    fputs(args[0].as.string, stdout);
+    fputs(AS_STRING(args[0]), stdout);
     return fig_null();
 }
 
 static FigValue tm_writeln(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) return fig_null();
+    if (argc < 1 || !IS_STRING(args[0])) return fig_null();
     emit_style();
-    fputs(args[0].as.string, stdout);
+    fputs(AS_STRING(args[0]), stdout);
     fputc('\n', stdout);
     return fig_null();
 }
@@ -443,18 +443,18 @@ static FigValue tm_writeln(FigValue *args, int argc,
 static FigValue tm_writeAt(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 3 || args[2].type != VAL_STRING)
+    if (argc < 3 || !IS_STRING(args[2]))
         return fig_null();
     int x, y;
-    if (args[0].type == VAL_INT) x = (int)args[0].as.integer;
-    else if (args[0].type == VAL_FLOAT) x = (int)args[0].as.number;
+    if (IS_INT(args[0])) x = (int)AS_INT(args[0]);
+    else if (IS_DOUBLE(args[0])) x = (int)AS_DOUBLE(args[0]);
     else return fig_null();
-    if (args[1].type == VAL_INT) y = (int)args[1].as.integer;
-    else if (args[1].type == VAL_FLOAT) y = (int)args[1].as.number;
+    if (IS_INT(args[1])) y = (int)AS_INT(args[1]);
+    else if (IS_DOUBLE(args[1])) y = (int)AS_DOUBLE(args[1]);
     else return fig_null();
     printf("\033[%d;%dH", y, x);
     emit_style();
-    fputs(args[2].as.string, stdout);
+    fputs(AS_STRING(args[2]), stdout);
     return fig_null();
 }
 
@@ -482,8 +482,8 @@ static FigValue tm_refresh(FigValue *args, int argc,
 static FigValue tm_fg(FigValue *args, int argc,
                        struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) return fig_null();
-    int c = color_name_to_fg(args[0].as.string);
+    if (argc < 1 || !IS_STRING(args[0])) return fig_null();
+    int c = color_name_to_fg(AS_STRING(args[0]));
     if (c >= 0) s_fg = c;
     return fig_null();
 }
@@ -491,8 +491,8 @@ static FigValue tm_fg(FigValue *args, int argc,
 static FigValue tm_bg(FigValue *args, int argc,
                        struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) return fig_null();
-    int c = color_name_to_bg(args[0].as.string);
+    if (argc < 1 || !IS_STRING(args[0])) return fig_null();
+    int c = color_name_to_bg(AS_STRING(args[0]));
     if (c >= 0) s_bg = c;
     return fig_null();
 }
@@ -534,23 +534,23 @@ static FigValue tm_resetStyle(FigValue *args, int argc,
 static FigValue tm_style(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING) return fig_string("");
+    if (argc < 2 || !IS_STRING(args[0])) return fig_string("");
 
     /* Build ANSI open sequence */
     char open[256];
     int pos = 0;
     pos += snprintf(open + pos, sizeof(open) - pos, "\033[");
     for (int i = 1; i < argc; i++) {
-        if (args[i].type != VAL_STRING) continue;
+        if (!IS_STRING(args[i])) continue;
         char code[16];
-        if (!style_attr_code(args[i].as.string, code, sizeof(code))) continue;
+        if (!style_attr_code(AS_STRING(args[i]), code, sizeof(code))) continue;
         if (i > 1 && pos > 2) pos += snprintf(open + pos, sizeof(open) - pos, ";");
         pos += snprintf(open + pos, sizeof(open) - pos, "%s", code);
     }
     pos += snprintf(open + pos, sizeof(open) - pos, "m");
 
     /* Build result: open + text + reset */
-    const char *text = args[0].as.string;
+    const char *text = AS_STRING(args[0]);
     size_t len = strlen(open) + strlen(text) + 4 + 1; /* \033[0m + NUL */
     char *result = (char *)fig_alloc(len);
     snprintf(result, len, "%s%s\033[0m", open, text);
@@ -562,62 +562,62 @@ static FigValue tm_style(FigValue *args, int argc,
 static FigValue tm_rgb(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 4 || args[0].type != VAL_STRING
-        || args[1].type != VAL_INT || args[2].type != VAL_INT
-        || args[3].type != VAL_INT)
+    if (argc < 4 || !IS_STRING(args[0])
+        || !IS_INT(args[1]) || !IS_INT(args[2])
+        || !IS_INT(args[3]))
         return fig_string("");
-    int r = (int)args[1].as.integer;
-    int g = (int)args[2].as.integer;
-    int b = (int)args[3].as.integer;
+    int r = (int)AS_INT(args[1]);
+    int g = (int)AS_INT(args[2]);
+    int b = (int)AS_INT(args[3]);
     char buf[128];
     snprintf(buf, sizeof(buf), "\033[38;2;%d;%d;%dm%s\033[0m", r, g, b,
-             args[0].as.string);
+             AS_STRING(args[0]));
     return fig_string(buf);
 }
 
 static FigValue tm_bgRgb(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 4 || args[0].type != VAL_STRING
-        || args[1].type != VAL_INT || args[2].type != VAL_INT
-        || args[3].type != VAL_INT)
+    if (argc < 4 || !IS_STRING(args[0])
+        || !IS_INT(args[1]) || !IS_INT(args[2])
+        || !IS_INT(args[3]))
         return fig_string("");
-    int r = (int)args[1].as.integer;
-    int g = (int)args[2].as.integer;
-    int b = (int)args[3].as.integer;
+    int r = (int)AS_INT(args[1]);
+    int g = (int)AS_INT(args[2]);
+    int b = (int)AS_INT(args[3]);
     char buf[128];
     snprintf(buf, sizeof(buf), "\033[48;2;%d;%d;%dm%s\033[0m", r, g, b,
-             args[0].as.string);
+             AS_STRING(args[0]));
     return fig_string(buf);
 }
 
 static FigValue tm_color256(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT)
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1]))
         return fig_string("");
     char buf[128];
     snprintf(buf, sizeof(buf), "\033[38;5;%dm%s\033[0m",
-             (int)args[1].as.integer, args[0].as.string);
+             (int)AS_INT(args[1]), AS_STRING(args[0]));
     return fig_string(buf);
 }
 
 static FigValue tm_bgColor256(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_INT)
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_INT(args[1]))
         return fig_string("");
     char buf[128];
     snprintf(buf, sizeof(buf), "\033[48;5;%dm%s\033[0m",
-             (int)args[1].as.integer, args[0].as.string);
+             (int)AS_INT(args[1]), AS_STRING(args[0]));
     return fig_string(buf);
 }
 
 static FigValue tm_strip(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) return fig_string("");
-    const char *src = args[0].as.string;
+    if (argc < 1 || !IS_STRING(args[0])) return fig_string("");
+    const char *src = AS_STRING(args[0]);
     size_t len = strlen(src);
     char *out = (char *)fig_alloc(len + 1);
     int oi = 0;
@@ -645,16 +645,16 @@ static FigValue tm_strip(FigValue *args, int argc,
 static FigValue tm_move(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT)
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1]))
         return fig_null();
-    printf("\033[%d;%dH", (int)args[0].as.integer, (int)args[1].as.integer);
+    printf("\033[%d;%dH", (int)AS_INT(args[0]), (int)AS_INT(args[1]));
     return fig_null();
 }
 
 static FigValue tm_moveUp(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     printf("\033[%dA", n);
     return fig_null();
 }
@@ -662,7 +662,7 @@ static FigValue tm_moveUp(FigValue *args, int argc,
 static FigValue tm_moveDown(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     printf("\033[%dB", n);
     return fig_null();
 }
@@ -670,7 +670,7 @@ static FigValue tm_moveDown(FigValue *args, int argc,
 static FigValue tm_moveLeft(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     printf("\033[%dD", n);
     return fig_null();
 }
@@ -678,7 +678,7 @@ static FigValue tm_moveLeft(FigValue *args, int argc,
 static FigValue tm_moveRight(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     printf("\033[%dC", n);
     return fig_null();
 }
@@ -686,8 +686,8 @@ static FigValue tm_moveRight(FigValue *args, int argc,
 static FigValue tm_moveToCol(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) return fig_null();
-    printf("\033[%dG", (int)args[0].as.integer);
+    if (argc < 1 || !IS_INT(args[0])) return fig_null();
+    printf("\033[%dG", (int)AS_INT(args[0]));
     return fig_null();
 }
 
@@ -816,7 +816,7 @@ static FigValue tm_clearLineLeft(FigValue *args, int argc,
 static FigValue tm_scrollUp(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     for (int i = 0; i < n; i++) fputs("\033[S", stdout);
     return fig_null();
 }
@@ -824,7 +824,7 @@ static FigValue tm_scrollUp(FigValue *args, int argc,
 static FigValue tm_scrollDown(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     for (int i = 0; i < n; i++) fputs("\033[T", stdout);
     return fig_null();
 }
@@ -894,10 +894,10 @@ static FigValue tm_cols(FigValue *args, int argc,
 static FigValue tm_fillRow(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_STRING)
+    if (argc < 2 || !IS_INT(args[0]) || !IS_STRING(args[1]))
         return fig_null();
-    int row = (int)args[0].as.integer;
-    const char *ch = args[1].as.string;
+    int row = (int)AS_INT(args[0]);
+    const char *ch = AS_STRING(args[1]);
     int rows, cols;
     get_term_size(&rows, &cols);
     (void)rows;
@@ -909,13 +909,13 @@ static FigValue tm_fillRow(FigValue *args, int argc,
 static FigValue tm_fillCol(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 4 || args[0].type != VAL_INT || args[1].type != VAL_STRING
-        || args[2].type != VAL_INT || args[3].type != VAL_INT)
+    if (argc < 4 || !IS_INT(args[0]) || !IS_STRING(args[1])
+        || !IS_INT(args[2]) || !IS_INT(args[3]))
         return fig_null();
-    int col = (int)args[0].as.integer;
-    const char *ch = args[1].as.string;
-    int start = (int)args[2].as.integer;
-    int end = (int)args[3].as.integer;
+    int col = (int)AS_INT(args[0]);
+    const char *ch = AS_STRING(args[1]);
+    int start = (int)AS_INT(args[2]);
+    int end = (int)AS_INT(args[3]);
     for (int r = start; r <= end; r++) {
         printf("\033[%d;%dH%s", r, col, ch);
     }
@@ -925,15 +925,15 @@ static FigValue tm_fillCol(FigValue *args, int argc,
 static FigValue tm_fillRect(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 5 || args[0].type != VAL_INT || args[1].type != VAL_INT
-        || args[2].type != VAL_INT || args[3].type != VAL_INT
-        || args[4].type != VAL_STRING)
+    if (argc < 5 || !IS_INT(args[0]) || !IS_INT(args[1])
+        || !IS_INT(args[2]) || !IS_INT(args[3])
+        || !IS_STRING(args[4]))
         return fig_null();
-    int row = (int)args[0].as.integer;
-    int col = (int)args[1].as.integer;
-    int w   = (int)args[2].as.integer;
-    int h   = (int)args[3].as.integer;
-    const char *ch = args[4].as.string;
+    int row = (int)AS_INT(args[0]);
+    int col = (int)AS_INT(args[1]);
+    int w   = (int)AS_INT(args[2]);
+    int h   = (int)AS_INT(args[3]);
+    const char *ch = AS_STRING(args[4]);
     for (int r = 0; r < h; r++) {
         printf("\033[%d;%dH", row + r, col);
         for (int c = 0; c < w; c++) fputs(ch, stdout);
@@ -944,13 +944,13 @@ static FigValue tm_fillRect(FigValue *args, int argc,
 static FigValue tm_box(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 4 || args[0].type != VAL_INT || args[1].type != VAL_INT
-        || args[2].type != VAL_INT || args[3].type != VAL_INT)
+    if (argc < 4 || !IS_INT(args[0]) || !IS_INT(args[1])
+        || !IS_INT(args[2]) || !IS_INT(args[3]))
         return fig_null();
-    int row = (int)args[0].as.integer;
-    int col = (int)args[1].as.integer;
-    int w   = (int)args[2].as.integer;
-    int h   = (int)args[3].as.integer;
+    int row = (int)AS_INT(args[0]);
+    int col = (int)AS_INT(args[1]);
+    int w   = (int)AS_INT(args[2]);
+    int h   = (int)AS_INT(args[3]);
 
     /* Top border */
     printf("\033[%d;%dH\xe2\x94\x8c", row, col); /* ┌ */
@@ -979,10 +979,10 @@ static FigValue tm_box(FigValue *args, int argc,
 static FigValue tm_createBuffer(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT)
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1]))
         return fig_null();
-    int w = (int)args[0].as.integer;
-    int h = (int)args[1].as.integer;
+    int w = (int)AS_INT(args[0]);
+    int h = (int)AS_INT(args[1]);
     if (w <= 0 || h <= 0) return fig_null();
 
     TermBuffer *b = termbuf_new(w, h);
@@ -1011,14 +1011,14 @@ static FigValue tm_createBuffer(FigValue *args, int argc,
 static FigValue tm_drawBuffer(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 3 || args[0].type != VAL_OBJECT
-        || args[1].type != VAL_INT || args[2].type != VAL_INT)
+    if (argc < 3 || !IS_OBJECT(args[0])
+        || !IS_INT(args[1]) || !IS_INT(args[2]))
         return fig_null();
-    FigValue *ptr_val = fig_object_get(args[0].as.object, "_termbuf");
-    if (!ptr_val || ptr_val->type != VAL_INT) return fig_null();
-    TermBuffer *b = (TermBuffer *)(intptr_t)ptr_val->as.integer;
-    int row = (int)args[1].as.integer;
-    int col = (int)args[2].as.integer;
+    FigValue *ptr_val = fig_object_get(AS_OBJECT(args[0]), "_termbuf");
+    if (!ptr_val || !IS_INT(*ptr_val)) return fig_null();
+    TermBuffer *b = (TermBuffer *)(intptr_t)AS_INT(*ptr_val);
+    int row = (int)AS_INT(args[1]);
+    int col = (int)AS_INT(args[2]);
     for (int r = 0; r < b->h; r++) {
         printf("\033[%d;%dH%s", row + r, col, b->rows[r]);
     }
@@ -1034,7 +1034,7 @@ static FigValue tm_readKey(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)args; (void)argc; (void)state; (void)udata;
     /* Fire pending resize callback if set */
-    if (s_resize_flag && s_resize_state && s_resize_cb.type == VAL_FUNCTION) {
+    if (s_resize_flag && s_resize_state && IS_FUNCTION(s_resize_cb)) {
         s_resize_flag = 0;
         int rows, cols;
         get_term_size(&rows, &cols);
@@ -1042,7 +1042,7 @@ static FigValue tm_readKey(FigValue *args, int argc,
         fig_object_set(sz, "rows", fig_int(rows));
         fig_object_set(sz, "cols", fig_int(cols));
         FigValue cb_args[1] = { fig_object(sz) };
-        call_callback(s_resize_cb.as.function, cb_args, 1, s_resize_state);
+        call_callback(AS_FUNCTION(s_resize_cb), cb_args, 1, s_resize_state);
         fig_value_free(&cb_args[0]);
     }
     char *key = read_key_internal(1);
@@ -1091,7 +1091,7 @@ static FigValue tm_keyPressed(FigValue *args, int argc,
 static FigValue tm_insertLines(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     printf("\033[%dL", n);
     return fig_null();
 }
@@ -1099,7 +1099,7 @@ static FigValue tm_insertLines(FigValue *args, int argc,
 static FigValue tm_deleteLines(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     printf("\033[%dM", n);
     return fig_null();
 }
@@ -1107,7 +1107,7 @@ static FigValue tm_deleteLines(FigValue *args, int argc,
 static FigValue tm_insertChars(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     printf("\033[%d@", n);
     return fig_null();
 }
@@ -1115,7 +1115,7 @@ static FigValue tm_insertChars(FigValue *args, int argc,
 static FigValue tm_deleteChars(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    int n = (argc >= 1 && args[0].type == VAL_INT) ? (int)args[0].as.integer : 1;
+    int n = (argc >= 1 && IS_INT(args[0])) ? (int)AS_INT(args[0]) : 1;
     printf("\033[%dP", n);
     return fig_null();
 }
@@ -1149,16 +1149,16 @@ static FigValue tm_mouseDisable(FigValue *args, int argc,
 static FigValue tm_onKey(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_FUNCTION) {
+    if (argc < 1 || !IS_FUNCTION(args[0])) {
         fig_runtime_error(state, 0, "onKey: expected a function");
         return fig_null();
     }
 
-    FigFunction *fn = args[0].as.function;
+    FigFunction *fn = AS_FUNCTION(args[0]);
     /* Enter a blocking loop reading keys */
     for (;;) {
         /* Check resize */
-        if (s_resize_flag && s_resize_state && s_resize_cb.type == VAL_FUNCTION) {
+        if (s_resize_flag && s_resize_state && IS_FUNCTION(s_resize_cb)) {
             s_resize_flag = 0;
             int rows, cols;
             get_term_size(&rows, &cols);
@@ -1166,7 +1166,7 @@ static FigValue tm_onKey(FigValue *args, int argc,
             fig_object_set(sz, "rows", fig_int(rows));
             fig_object_set(sz, "cols", fig_int(cols));
             FigValue cb_args[1] = { fig_object(sz) };
-            call_callback(s_resize_cb.as.function, cb_args, 1, s_resize_state);
+            call_callback(AS_FUNCTION(s_resize_cb), cb_args, 1, s_resize_state);
             fig_value_free(&cb_args[0]);
         }
 
@@ -1180,7 +1180,7 @@ static FigValue tm_onKey(FigValue *args, int argc,
         fig_value_free(&key_val);
 
         /* If callback returns false or "stop", exit the loop */
-        if (result.type == VAL_BOOL && !result.as.boolean) {
+        if (IS_BOOL(result) && !AS_BOOL(result)) {
             fig_value_free(&result);
             break;
         }
@@ -1192,7 +1192,7 @@ static FigValue tm_onKey(FigValue *args, int argc,
 static FigValue tm_onResize(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_FUNCTION) {
+    if (argc < 1 || !IS_FUNCTION(args[0])) {
         fig_runtime_error(state, 0, "onResize: expected a function");
         return fig_null();
     }
@@ -1221,8 +1221,8 @@ static FigValue tm_sleep(FigValue *args, int argc,
     (void)state; (void)udata;
     if (argc < 1) return fig_null();
     int ms = 0;
-    if (args[0].type == VAL_INT) ms = (int)args[0].as.integer;
-    else if (args[0].type == VAL_FLOAT) ms = (int)args[0].as.number;
+    if (IS_INT(args[0])) ms = (int)AS_INT(args[0]);
+    else if (IS_DOUBLE(args[0])) ms = (int)AS_DOUBLE(args[0]);
     if (ms > 0) usleep((useconds_t)ms * 1000);
     return fig_null();
 }
@@ -1241,8 +1241,8 @@ static FigValue tm_frameLimit(FigValue *args, int argc,
     (void)state; (void)udata;
     if (argc < 1) return fig_null();
     double fps = 60.0;
-    if (args[0].type == VAL_INT) fps = (double)args[0].as.integer;
-    else if (args[0].type == VAL_FLOAT) fps = args[0].as.number;
+    if (IS_INT(args[0])) fps = (double)AS_INT(args[0]);
+    else if (IS_DOUBLE(args[0])) fps = AS_DOUBLE(args[0]);
     if (fps <= 0) fps = 60.0;
 
     double frame_time_ms = 1000.0 / fps;
@@ -1271,8 +1271,8 @@ static FigValue tm_frameLimit(FigValue *args, int argc,
 static FigValue tm_setTitle(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)state; (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) return fig_null();
-    printf("\033]0;%s\007", args[0].as.string);
+    if (argc < 1 || !IS_STRING(args[0])) return fig_null();
+    printf("\033]0;%s\007", AS_STRING(args[0]));
     fflush(stdout);
     return fig_null();
 }

@@ -5,78 +5,54 @@
 #include "fprefix.h"
 #include "fobject.h"
 #include "fmem.h"
+#include "fstate.h"
+#include "fcorolib.h"
+#include "fintern.h"
+#include "fpool.h"
 
 FigValue fig_null(void) {
-    FigValue v;
-    v.type = VAL_NULL;
-    return v;
+    return FIG_VAL_NULL;
 }
 
 FigValue fig_bool(int b) {
-    FigValue v;
-    v.type = VAL_BOOL;
-    v.as.boolean = b ? 1 : 0;
-    return v;
+    return b ? FIG_VAL_TRUE : FIG_VAL_FALSE;
 }
 
 FigValue fig_int(fig_Integer n) {
-    FigValue v;
-    v.type = VAL_INT;
-    v.as.integer = n;
-    return v;
+    return PACK_INT(n);
 }
 
 FigValue fig_float(fig_Number n) {
-    FigValue v;
-    v.type = VAL_FLOAT;
-    v.as.number = n;
-    return v;
+    return fig_from_double(n);
 }
 
 FigValue fig_string(const char *s) {
-    FigValue v;
-    v.type = VAL_STRING;
-    v.as.string = fig_strdup(s);
-    return v;
+    return PACK_STR(fig_intern(s));
 }
 
 FigValue fig_list(FigList *list) {
-    FigValue v;
-    v.type = VAL_LIST;
-    v.as.list = list;
-    return v;
+    return PACK_OBJ(list);
 }
 
 FigValue fig_object(FigObject *obj) {
-    FigValue v;
-    v.type = VAL_OBJECT;
-    v.as.object = obj;
-    return v;
+    return PACK_OBJ(obj);
 }
 
 FigValue fig_function(FigFunction *fn) {
-    FigValue v;
-    v.type = VAL_FUNCTION;
-    v.as.function = fn;
-    return v;
+    return PACK_OBJ(fn);
 }
 
 FigValue fig_struct_def(FigStructDef *def) {
-    FigValue v;
-    v.type = VAL_STRUCT_DEF;
-    v.as.struct_def = def;
-    return v;
+    return PACK_OBJ(def);
 }
 
 FigValue fig_instance(FigInstance *inst) {
-    FigValue v;
-    v.type = VAL_INSTANCE;
-    v.as.instance = inst;
-    return v;
+    return PACK_OBJ(inst);
 }
 
 FigInstance *fig_instance_new(FigStructDef *def) {
     FigInstance *inst = fig_alloc(sizeof(FigInstance));
+    inst->obj_type = OBJ_INSTANCE;
     inst->ref_count = 1;
     inst->def = def;
     inst->fields = fig_object_new();
@@ -84,29 +60,26 @@ FigInstance *fig_instance_new(FigStructDef *def) {
 }
 
 FigValue fig_enum_val(const char *enum_name, const char *variant_name, FigValue value) {
-    FigValue v;
-    v.type = VAL_ENUM;
     FigEnum *e = fig_alloc(sizeof(FigEnum));
+    e->obj_type = OBJ_ENUM;
     e->enum_name = fig_strdup(enum_name);
     e->variant_name = fig_strdup(variant_name);
     e->value = value;
-    v.as.enumval = e;
-    return v;
+    return PACK_OBJ(e);
 }
 
 FigValue fig_native_fn(const char *name, FigNativeFn fn, void *udata) {
-    FigValue v;
-    v.type = VAL_NATIVE_FN;
     FigNativeFunc *nf = fig_alloc(sizeof(FigNativeFunc));
+    nf->obj_type = OBJ_NATIVE_FN;
     nf->name = fig_strdup(name);
     nf->fn = fn;
     nf->udata = udata;
-    v.as.native_fn = nf;
-    return v;
+    return PACK_OBJ(nf);
 }
 
 FigFuture *fig_future_create(void) {
     FigFuture *f = fig_alloc(sizeof(FigFuture));
+    f->obj_type = OBJ_FUTURE;
     f->ref_count = 1;
     f->state = FUTURE_PENDING;
     f->value = fig_null();
@@ -123,10 +96,7 @@ FigFuture *fig_future_create(void) {
 }
 
 FigValue fig_value_future(FigFuture *f) {
-    FigValue v;
-    v.type = VAL_FUTURE;
-    v.as.future = f;
-    return v;
+    return PACK_OBJ(f);
 }
 
 void fig_future_ref(FigFuture *f) {
@@ -143,6 +113,13 @@ void fig_future_unref(FigFuture *f) {
                 fig_value_free(&f->args[i]);
             fig_free(f->args);
         }
+        if (f->task_state) {
+            fig_state_free(f->task_state);
+            fig_free(f->task_state);
+        }
+        if (f->coro) {
+            fig_coro_destroy(f->coro);
+        }
         fig_free(f->waiters);
         fig_free(f);
     }
@@ -158,7 +135,8 @@ void fig_future_add_waiter(FigFuture *f, FigFuture *waiter) {
 }
 
 FigList *fig_list_new(void) {
-    FigList *l = fig_alloc(sizeof(FigList));
+    FigList *l = fig_pool_list_acquire();
+    l->obj_type = OBJ_LIST;
     l->count = 0;
     l->capacity = 4;
     l->ref_count = 1;
@@ -175,7 +153,8 @@ void fig_list_push(FigList *list, FigValue v) {
 }
 
 FigObject *fig_object_new(void) {
-    FigObject *o = fig_alloc(sizeof(FigObject));
+    FigObject *o = fig_pool_object_acquire();
+    o->obj_type = OBJ_OBJECT;
     o->count = 0;
     o->capacity = 4;
     o->keys = fig_alloc(sizeof(char*) * o->capacity);
@@ -212,34 +191,33 @@ FigValue *fig_object_get(FigObject *obj, const char *key) {
 
 char *fig_value_tostring(FigValue v) {
     char buf[64];
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_NULL:
             return fig_strdup("null");
         case VAL_BOOL:
-            return fig_strdup(v.as.boolean ? "true" : "false");
+            return fig_strdup(AS_BOOL(v) ? "true" : "false");
         case VAL_INT:
-            snprintf(buf, sizeof(buf), "%lld", v.as.integer);
+            snprintf(buf, sizeof(buf), "%lld", AS_INT(v));
             return fig_strdup(buf);
         case VAL_FLOAT: {
-            /* Try shorter precision first; use full if it loses info */
-            snprintf(buf, sizeof(buf), "%.14g", v.as.number);
+            double num = AS_DOUBLE(v);
+            snprintf(buf, sizeof(buf), "%.14g", num);
             double check;
             sscanf(buf, "%lf", &check);
-            if (check != v.as.number) {
-                snprintf(buf, sizeof(buf), "%.17g", v.as.number);
+            if (check != num) {
+                snprintf(buf, sizeof(buf), "%.17g", num);
             }
             return fig_strdup(buf);
         }
         case VAL_STRING:
-            return fig_strdup(v.as.string);
+            return fig_strdup(AS_STRING(v));
         case VAL_LIST: {
-            /* Build [item1, item2, ...] string */
-            size_t size = 2; /* [] */
-            char **parts = fig_alloc(sizeof(char*) * (v.as.list->count > 0 ? v.as.list->count : 1));
-            for (int i = 0; i < v.as.list->count; i++) {
-                if (v.as.list->items[i].type == VAL_STRING) {
-                    /* Wrap strings in quotes */
-                    char *inner = fig_value_tostring(v.as.list->items[i]);
+            FigList *list = AS_LIST(v);
+            size_t size = 2;
+            char **parts = fig_alloc(sizeof(char*) * (list->count > 0 ? list->count : 1));
+            for (int i = 0; i < list->count; i++) {
+                if (IS_STRING(list->items[i])) {
+                    char *inner = fig_value_tostring(list->items[i]);
                     size_t ilen = strlen(inner);
                     parts[i] = fig_alloc(ilen + 3);
                     parts[i][0] = '"';
@@ -248,15 +226,15 @@ char *fig_value_tostring(FigValue v) {
                     parts[i][ilen + 2] = '\0';
                     fig_free(inner);
                 } else {
-                    parts[i] = fig_value_tostring(v.as.list->items[i]);
+                    parts[i] = fig_value_tostring(list->items[i]);
                 }
                 size += strlen(parts[i]);
-                if (i > 0) size += 2; /* ", " */
+                if (i > 0) size += 2;
             }
             char *result = fig_alloc(size + 1);
             char *p = result;
             *p++ = '[';
-            for (int i = 0; i < v.as.list->count; i++) {
+            for (int i = 0; i < list->count; i++) {
                 if (i > 0) { *p++ = ','; *p++ = ' '; }
                 size_t len = strlen(parts[i]);
                 memcpy(p, parts[i], len);
@@ -270,8 +248,9 @@ char *fig_value_tostring(FigValue v) {
         }
         case VAL_FUNCTION: {
             char buf2[128];
-            if (v.as.function->name) {
-                snprintf(buf2, sizeof(buf2), "<fn %s>", v.as.function->name);
+            FigFunction *fn = AS_FUNCTION(v);
+            if (fn->name) {
+                snprintf(buf2, sizeof(buf2), "<fn %s>", fn->name);
             } else {
                 snprintf(buf2, sizeof(buf2), "<fn>");
             }
@@ -279,43 +258,43 @@ char *fig_value_tostring(FigValue v) {
         }
         case VAL_STRUCT_DEF: {
             char buf2[128];
-            snprintf(buf2, sizeof(buf2), "<struct %s>", v.as.struct_def->name);
+            snprintf(buf2, sizeof(buf2), "<struct %s>", AS_STRUCT_DEF(v)->name);
             return fig_strdup(buf2);
         }
         case VAL_INSTANCE: {
             char buf2[128];
-            snprintf(buf2, sizeof(buf2), "<instance %s>", v.as.instance->def->name);
+            snprintf(buf2, sizeof(buf2), "<instance %s>", AS_INSTANCE(v)->def->name);
             return fig_strdup(buf2);
         }
         case VAL_ENUM: {
             char buf2[256];
-            snprintf(buf2, sizeof(buf2), "%s.%s",
-                     v.as.enumval->enum_name, v.as.enumval->variant_name);
+            FigEnum *e = AS_ENUM(v);
+            snprintf(buf2, sizeof(buf2), "%s.%s", e->enum_name, e->variant_name);
             return fig_strdup(buf2);
         }
         case VAL_NATIVE_FN: {
             char buf2[128];
-            snprintf(buf2, sizeof(buf2), "<native fn %s>", v.as.native_fn->name);
+            snprintf(buf2, sizeof(buf2), "<native fn %s>", AS_NATIVE_FN(v)->name);
             return fig_strdup(buf2);
         }
         case VAL_FUTURE: {
             char buf2[64];
             const char *sname = "pending";
-            if (v.as.future->state == FUTURE_RESOLVED) sname = "resolved";
-            else if (v.as.future->state == FUTURE_REJECTED) sname = "rejected";
-            else if (v.as.future->state == FUTURE_RUNNING) sname = "running";
-            else if (v.as.future->state == FUTURE_CANCELLED) sname = "cancelled";
+            FigFuture *fut = AS_FUTURE(v);
+            if (fut->state == FUTURE_RESOLVED) sname = "resolved";
+            else if (fut->state == FUTURE_REJECTED) sname = "rejected";
+            else if (fut->state == FUTURE_RUNNING) sname = "running";
+            else if (fut->state == FUTURE_CANCELLED) sname = "cancelled";
             snprintf(buf2, sizeof(buf2), "<future %s>", sname);
             return fig_strdup(buf2);
         }
         case VAL_OBJECT: {
-            /* Build {key: value, ...} string */
-            FigObject *obj = v.as.object;
-            size_t size = 2; /* {} */
+            FigObject *obj = AS_OBJECT(v);
+            size_t size = 2;
             char **parts = fig_alloc(sizeof(char*) * (obj->count > 0 ? obj->count : 1));
             for (int i = 0; i < obj->count; i++) {
                 char *vs;
-                if (obj->values[i].type == VAL_STRING) {
+                if (IS_STRING(obj->values[i])) {
                     char *inner = fig_value_tostring(obj->values[i]);
                     size_t ilen = strlen(inner);
                     vs = fig_alloc(ilen + 3);
@@ -365,14 +344,13 @@ void fig_value_print(FigValue v) {
 }
 
 void fig_value_free(FigValue *v) {
-    if (v->type == VAL_STRING) {
-        fig_free(v->as.string);
-        v->as.string = NULL;
-        v->type = VAL_NULL;
+    if (IS_STRING(*v)) {
+        fig_intern_release(AS_STRING(*v));
+        *v = FIG_VAL_NULL;
         return;
     }
-    if (v->type == VAL_FUNCTION) {
-        FigFunction *fn = v->as.function;
+    if (IS_FUNCTION(*v)) {
+        FigFunction *fn = AS_FUNCTION(*v);
         if (fn->name) fig_free(fn->name);
         for (int i = 0; i < fn->capture_count; i++) {
             fig_free(fn->captures[i].name);
@@ -380,12 +358,11 @@ void fig_value_free(FigValue *v) {
         }
         fig_free(fn->captures);
         fig_free(fn);
-        v->as.function = NULL;
-        v->type = VAL_NULL;
+        *v = FIG_VAL_NULL;
         return;
     }
-    if (v->type == VAL_STRUCT_DEF) {
-        FigStructDef *def = v->as.struct_def;
+    if (IS_STRUCT_DEF(*v)) {
+        FigStructDef *def = AS_STRUCT_DEF(*v);
         for (int i = 0; i < def->field_count; i++)
             fig_free(def->field_names[i]);
         fig_free(def->field_names);
@@ -396,63 +373,54 @@ void fig_value_free(FigValue *v) {
         fig_free(def->method_nodes);
         fig_free(def->name);
         fig_free(def);
-        v->as.struct_def = NULL;
-        v->type = VAL_NULL;
+        *v = FIG_VAL_NULL;
         return;
     }
-    if (v->type == VAL_INSTANCE) {
-        FigInstance *inst = v->as.instance;
+    if (IS_INSTANCE(*v)) {
+        FigInstance *inst = AS_INSTANCE(*v);
         inst->ref_count--;
         if (inst->ref_count <= 0) {
-            FigValue fields_val;
-            fields_val.type = VAL_OBJECT;
-            fields_val.as.object = inst->fields;
+            FigValue fields_val = PACK_OBJ(inst->fields);
             fig_value_free(&fields_val);
             fig_free(inst);
         }
-        v->as.instance = NULL;
-        v->type = VAL_NULL;
+        *v = FIG_VAL_NULL;
         return;
     }
-    if (v->type == VAL_ENUM) {
-        FigEnum *e = v->as.enumval;
+    if (IS_ENUM(*v)) {
+        FigEnum *e = AS_ENUM(*v);
         fig_free(e->enum_name);
         fig_free(e->variant_name);
         fig_value_free(&e->value);
         fig_free(e);
-        v->as.enumval = NULL;
-        v->type = VAL_NULL;
+        *v = FIG_VAL_NULL;
         return;
     }
-    if (v->type == VAL_NATIVE_FN) {
-        fig_free(v->as.native_fn->name);
-        fig_free(v->as.native_fn);
-        v->as.native_fn = NULL;
-        v->type = VAL_NULL;
+    if (IS_NATIVE_FN(*v)) {
+        FigNativeFunc *nf = AS_NATIVE_FN(*v);
+        fig_free(nf->name);
+        fig_free(nf);
+        *v = FIG_VAL_NULL;
         return;
     }
-    if (v->type == VAL_FUTURE) {
-        fig_future_unref(v->as.future);
-        v->as.future = NULL;
-        v->type = VAL_NULL;
+    if (IS_FUTURE(*v)) {
+        fig_future_unref(AS_FUTURE(*v));
+        *v = FIG_VAL_NULL;
         return;
     }
-    if (v->type == VAL_LIST) {
-        FigList *list = v->as.list;
+    if (IS_LIST(*v)) {
+        FigList *list = AS_LIST(*v);
         list->ref_count--;
         if (list->ref_count > 0) {
-            v->as.list = NULL;
-            v->type = VAL_NULL;
+            *v = FIG_VAL_NULL;
             return;
         }
-        /* ref_count reached 0 — fall through to iterative free */
     }
-    if (v->type != VAL_LIST && v->type != VAL_OBJECT) {
-        v->type = VAL_NULL;
+    if (!IS_LIST(*v) && !IS_OBJECT(*v)) {
+        *v = FIG_VAL_NULL;
         return;
     }
 
-    /* Iterative free using tagged stack to avoid stack overflow */
     typedef struct {
         enum { SF_LIST, SF_OBJECT } tag;
         union { FigList *list; FigObject *obj; } as;
@@ -472,14 +440,12 @@ void fig_value_free(FigValue *v) {
         stack_len++; \
     } while (0)
 
-    if (v->type == VAL_LIST) {
-        FREE_PUSH(SF_LIST, list, v->as.list);
-        v->as.list = NULL;
+    if (IS_LIST(*v)) {
+        FREE_PUSH(SF_LIST, list, AS_LIST(*v));
     } else {
-        FREE_PUSH(SF_OBJECT, obj, v->as.object);
-        v->as.object = NULL;
+        FREE_PUSH(SF_OBJECT, obj, AS_OBJECT(*v));
     }
-    v->type = VAL_NULL;
+    *v = FIG_VAL_NULL;
 
     while (stack_len > 0) {
         StackFrame frame = stack[--stack_len];
@@ -487,54 +453,60 @@ void fig_value_free(FigValue *v) {
             FigList *list = frame.as.list;
             for (int i = 0; i < list->count; i++) {
                 FigValue *item = &list->items[i];
-                if (item->type == VAL_STRING) {
-                    fig_free(item->as.string);
-                } else if (item->type == VAL_LIST && item->as.list) {
-                    item->as.list->ref_count--;
-                    if (item->as.list->ref_count <= 0) {
-                        FREE_PUSH(SF_LIST, list, item->as.list);
+                if (IS_STRING(*item)) {
+                    fig_intern_release(AS_STRING(*item));
+                } else if (IS_LIST(*item)) {
+                    FigList *sub = AS_LIST(*item);
+                    sub->ref_count--;
+                    if (sub->ref_count <= 0) {
+                        FREE_PUSH(SF_LIST, list, sub);
                     }
-                } else if (item->type == VAL_OBJECT && item->as.object) {
-                    FREE_PUSH(SF_OBJECT, obj, item->as.object);
-                } else if (item->type == VAL_ENUM && item->as.enumval) {
-                    fig_free(item->as.enumval->enum_name);
-                    fig_free(item->as.enumval->variant_name);
-                    fig_value_free(&item->as.enumval->value);
-                    fig_free(item->as.enumval);
-                } else if (item->type == VAL_NATIVE_FN && item->as.native_fn) {
-                    fig_free(item->as.native_fn->name);
-                    fig_free(item->as.native_fn);
+                } else if (IS_OBJECT(*item)) {
+                    FREE_PUSH(SF_OBJECT, obj, AS_OBJECT(*item));
+                } else if (IS_ENUM(*item)) {
+                    FigEnum *e = AS_ENUM(*item);
+                    fig_free(e->enum_name);
+                    fig_free(e->variant_name);
+                    fig_value_free(&e->value);
+                    fig_free(e);
+                } else if (IS_NATIVE_FN(*item)) {
+                    FigNativeFunc *nf = AS_NATIVE_FN(*item);
+                    fig_free(nf->name);
+                    fig_free(nf);
                 }
             }
             fig_free(list->items);
-            fig_free(list);
+            fig_pool_list_release(list);
         } else {
             FigObject *obj = frame.as.obj;
             for (int i = 0; i < obj->count; i++) {
                 fig_free(obj->keys[i]);
                 FigValue *item = &obj->values[i];
-                if (item->type == VAL_STRING) {
-                    fig_free(item->as.string);
-                } else if (item->type == VAL_LIST && item->as.list) {
-                    item->as.list->ref_count--;
-                    if (item->as.list->ref_count <= 0) {
-                        FREE_PUSH(SF_LIST, list, item->as.list);
+                if (IS_STRING(*item)) {
+                    fig_intern_release(AS_STRING(*item));
+                } else if (IS_LIST(*item)) {
+                    FigList *sub = AS_LIST(*item);
+                    sub->ref_count--;
+                    if (sub->ref_count <= 0) {
+                        FREE_PUSH(SF_LIST, list, sub);
                     }
-                } else if (item->type == VAL_OBJECT && item->as.object) {
-                    FREE_PUSH(SF_OBJECT, obj, item->as.object);
-                } else if (item->type == VAL_ENUM && item->as.enumval) {
-                    fig_free(item->as.enumval->enum_name);
-                    fig_free(item->as.enumval->variant_name);
-                    fig_value_free(&item->as.enumval->value);
-                    fig_free(item->as.enumval);
-                } else if (item->type == VAL_NATIVE_FN && item->as.native_fn) {
-                    fig_free(item->as.native_fn->name);
-                    fig_free(item->as.native_fn);
+                } else if (IS_OBJECT(*item)) {
+                    FREE_PUSH(SF_OBJECT, obj, AS_OBJECT(*item));
+                } else if (IS_ENUM(*item)) {
+                    FigEnum *e = AS_ENUM(*item);
+                    fig_free(e->enum_name);
+                    fig_free(e->variant_name);
+                    fig_value_free(&e->value);
+                    fig_free(e);
+                } else if (IS_NATIVE_FN(*item)) {
+                    FigNativeFunc *nf = AS_NATIVE_FN(*item);
+                    fig_free(nf->name);
+                    fig_free(nf);
                 }
             }
             fig_free(obj->keys);
             fig_free(obj->values);
-            fig_free(obj);
+            fig_pool_object_release(obj);
         }
     }
     #undef FREE_PUSH
@@ -542,19 +514,21 @@ void fig_value_free(FigValue *v) {
 }
 
 FigValue fig_value_copy(FigValue v) {
-    if (v.type == VAL_STRING) {
-        return fig_string(v.as.string);
+    if (IS_STRING(v)) {
+        fig_intern_ref(AS_STRING(v));
+        return v;
     }
-    if (v.type == VAL_FUNCTION) {
-        FigFunction *src = v.as.function;
+    if (IS_FUNCTION(v)) {
+        FigFunction *src = AS_FUNCTION(v);
         FigFunction *dst = fig_alloc(sizeof(FigFunction));
+        dst->obj_type = OBJ_FUNCTION;
         dst->name = src->name ? fig_strdup(src->name) : NULL;
         dst->param_count = src->param_count;
         dst->has_rest = src->has_rest;
-        dst->param_names = src->param_names;   /* borrowed */
-        dst->defaults = src->defaults;         /* borrowed */
-        dst->optional = src->optional;         /* borrowed */
-        dst->body = src->body;                 /* borrowed */
+        dst->param_names = src->param_names;
+        dst->defaults = src->defaults;
+        dst->optional = src->optional;
+        dst->body = src->body;
         dst->is_async = src->is_async;
         dst->capture_count = src->capture_count;
         dst->captures = fig_alloc(sizeof(*dst->captures) * (src->capture_count > 0 ? src->capture_count : 1));
@@ -564,40 +538,33 @@ FigValue fig_value_copy(FigValue v) {
         }
         return fig_function(dst);
     }
-    if (v.type == VAL_STRUCT_DEF) {
-        /* Struct defs are shared, just copy the pointer */
+    if (IS_STRUCT_DEF(v)) {
         return v;
     }
-    if (v.type == VAL_INSTANCE) {
-        /* Shallow copy — share the same FigInstance, bump ref_count */
-        v.as.instance->ref_count++;
+    if (IS_INSTANCE(v)) {
+        AS_INSTANCE(v)->ref_count++;
         return v;
     }
-    if (v.type == VAL_ENUM) {
-        return fig_enum_val(v.as.enumval->enum_name,
-                            v.as.enumval->variant_name,
-                            fig_value_copy(v.as.enumval->value));
+    if (IS_ENUM(v)) {
+        FigEnum *e = AS_ENUM(v);
+        return fig_enum_val(e->enum_name, e->variant_name, fig_value_copy(e->value));
     }
-    if (v.type == VAL_NATIVE_FN) {
-        return fig_native_fn(v.as.native_fn->name,
-                             v.as.native_fn->fn,
-                             v.as.native_fn->udata);
+    if (IS_NATIVE_FN(v)) {
+        FigNativeFunc *nf = AS_NATIVE_FN(v);
+        return fig_native_fn(nf->name, nf->fn, nf->udata);
     }
-    if (v.type == VAL_FUTURE) {
-        /* Futures are shared — bump ref_count */
-        fig_future_ref(v.as.future);
+    if (IS_FUTURE(v)) {
+        fig_future_ref(AS_FUTURE(v));
         return v;
     }
-    if (v.type == VAL_LIST) {
-        /* Lists are shared — bump ref_count */
-        v.as.list->ref_count++;
+    if (IS_LIST(v)) {
+        AS_LIST(v)->ref_count++;
         return v;
     }
-    if (v.type != VAL_OBJECT) {
+    if (!IS_OBJECT(v)) {
         return v;
     }
 
-    /* Iterative deep copy using tagged stack */
     typedef enum { CF_LIST, CF_OBJECT } CopyTag;
     typedef struct {
         CopyTag tag;
@@ -619,20 +586,11 @@ FigValue fig_value_copy(FigValue v) {
         stack[stack_len++] = (frame_val); \
     } while (0)
 
-    FigValue root_val;
-    if (v.type == VAL_LIST) {
-        FigList *root = fig_list_new();
-        root_val = fig_list(root);
-        CopyFrame f; f.tag = CF_LIST;
-        f.as.list.src = v.as.list; f.as.list.dst = root; f.as.list.idx = 0;
-        COPY_PUSH(f);
-    } else {
-        FigObject *root = fig_object_new();
-        root_val = fig_object(root);
-        CopyFrame f; f.tag = CF_OBJECT;
-        f.as.obj.src = v.as.object; f.as.obj.dst = root; f.as.obj.idx = 0;
-        COPY_PUSH(f);
-    }
+    FigObject *root = fig_object_new();
+    FigValue root_val = fig_object(root);
+    CopyFrame f0; f0.tag = CF_OBJECT;
+    f0.as.obj.src = AS_OBJECT(v); f0.as.obj.dst = root; f0.as.obj.idx = 0;
+    COPY_PUSH(f0);
 
     while (stack_len > 0) {
         CopyFrame *frame = &stack[stack_len - 1];
@@ -643,30 +601,28 @@ FigValue fig_value_copy(FigValue v) {
             }
             FigValue *item = &frame->as.list.src->items[frame->as.list.idx];
             frame->as.list.idx++;
-            if (item->type == VAL_LIST) {
+            if (IS_LIST(*item)) {
                 FigList *child = fig_list_new();
                 fig_list_push(frame->as.list.dst, fig_list(child));
-                CopyFrame f; f.tag = CF_LIST;
-                f.as.list.src = item->as.list; f.as.list.dst = child; f.as.list.idx = 0;
-                COPY_PUSH(f);
-            } else if (item->type == VAL_OBJECT) {
+                CopyFrame cf; cf.tag = CF_LIST;
+                cf.as.list.src = AS_LIST(*item); cf.as.list.dst = child; cf.as.list.idx = 0;
+                COPY_PUSH(cf);
+            } else if (IS_OBJECT(*item)) {
                 FigObject *child = fig_object_new();
                 fig_list_push(frame->as.list.dst, fig_object(child));
-                CopyFrame f; f.tag = CF_OBJECT;
-                f.as.obj.src = item->as.object; f.as.obj.dst = child; f.as.obj.idx = 0;
-                COPY_PUSH(f);
-            } else if (item->type == VAL_STRING) {
-                fig_list_push(frame->as.list.dst, fig_string(item->as.string));
-            } else if (item->type == VAL_ENUM) {
+                CopyFrame cf; cf.tag = CF_OBJECT;
+                cf.as.obj.src = AS_OBJECT(*item); cf.as.obj.dst = child; cf.as.obj.idx = 0;
+                COPY_PUSH(cf);
+            } else if (IS_STRING(*item)) {
+                fig_list_push(frame->as.list.dst, fig_string(AS_STRING(*item)));
+            } else if (IS_ENUM(*item)) {
+                FigEnum *e = AS_ENUM(*item);
                 fig_list_push(frame->as.list.dst,
-                    fig_enum_val(item->as.enumval->enum_name,
-                                 item->as.enumval->variant_name,
-                                 fig_value_copy(item->as.enumval->value)));
-            } else if (item->type == VAL_NATIVE_FN) {
+                    fig_enum_val(e->enum_name, e->variant_name, fig_value_copy(e->value)));
+            } else if (IS_NATIVE_FN(*item)) {
+                FigNativeFunc *nf = AS_NATIVE_FN(*item);
                 fig_list_push(frame->as.list.dst,
-                    fig_native_fn(item->as.native_fn->name,
-                                  item->as.native_fn->fn,
-                                  item->as.native_fn->udata));
+                    fig_native_fn(nf->name, nf->fn, nf->udata));
             } else {
                 fig_list_push(frame->as.list.dst, *item);
             }
@@ -679,27 +635,25 @@ FigValue fig_value_copy(FigValue v) {
             frame->as.obj.idx++;
             FigValue *item = &frame->as.obj.src->values[i];
             const char *key = frame->as.obj.src->keys[i];
-            if (item->type == VAL_LIST) {
-                item->as.list->ref_count++;
+            if (IS_LIST(*item)) {
+                AS_LIST(*item)->ref_count++;
                 fig_object_set(frame->as.obj.dst, key, *item);
-            } else if (item->type == VAL_OBJECT) {
+            } else if (IS_OBJECT(*item)) {
                 FigObject *child = fig_object_new();
                 fig_object_set(frame->as.obj.dst, key, fig_object(child));
-                CopyFrame f; f.tag = CF_OBJECT;
-                f.as.obj.src = item->as.object; f.as.obj.dst = child; f.as.obj.idx = 0;
-                COPY_PUSH(f);
-            } else if (item->type == VAL_STRING) {
-                fig_object_set(frame->as.obj.dst, key, fig_string(item->as.string));
-            } else if (item->type == VAL_ENUM) {
+                CopyFrame cf; cf.tag = CF_OBJECT;
+                cf.as.obj.src = AS_OBJECT(*item); cf.as.obj.dst = child; cf.as.obj.idx = 0;
+                COPY_PUSH(cf);
+            } else if (IS_STRING(*item)) {
+                fig_object_set(frame->as.obj.dst, key, fig_string(AS_STRING(*item)));
+            } else if (IS_ENUM(*item)) {
+                FigEnum *e = AS_ENUM(*item);
                 fig_object_set(frame->as.obj.dst, key,
-                    fig_enum_val(item->as.enumval->enum_name,
-                                 item->as.enumval->variant_name,
-                                 fig_value_copy(item->as.enumval->value)));
-            } else if (item->type == VAL_NATIVE_FN) {
+                    fig_enum_val(e->enum_name, e->variant_name, fig_value_copy(e->value)));
+            } else if (IS_NATIVE_FN(*item)) {
+                FigNativeFunc *nf = AS_NATIVE_FN(*item);
                 fig_object_set(frame->as.obj.dst, key,
-                    fig_native_fn(item->as.native_fn->name,
-                                  item->as.native_fn->fn,
-                                  item->as.native_fn->udata));
+                    fig_native_fn(nf->name, nf->fn, nf->udata));
             } else {
                 fig_object_set(frame->as.obj.dst, key, *item);
             }
@@ -712,14 +666,14 @@ FigValue fig_value_copy(FigValue v) {
 }
 
 int fig_value_truthy(FigValue v) {
-    switch (v.type) {
+    switch (fig_typeof(v)) {
         case VAL_NULL:   return 0;
-        case VAL_BOOL:   return v.as.boolean;
-        case VAL_INT:    return v.as.integer != 0;
-        case VAL_FLOAT:  return v.as.number != 0.0;
-        case VAL_STRING: return v.as.string[0] != '\0';
-        case VAL_LIST:     return v.as.list->count > 0;
-        case VAL_OBJECT:   return v.as.object->count > 0;
+        case VAL_BOOL:   return AS_BOOL(v);
+        case VAL_INT:    return AS_INT(v) != 0;
+        case VAL_FLOAT:  return AS_DOUBLE(v) != 0.0;
+        case VAL_STRING: return AS_STRING(v)[0] != '\0';
+        case VAL_LIST:     return AS_LIST(v)->count > 0;
+        case VAL_OBJECT:   return AS_OBJECT(v)->count > 0;
         case VAL_FUNCTION: return 1;
         case VAL_STRUCT_DEF: return 1;
         case VAL_INSTANCE: return 1;
@@ -731,22 +685,23 @@ int fig_value_truthy(FigValue v) {
 }
 
 int fig_values_equal(FigValue *a, FigValue *b) {
-    if (a->type != b->type) return 0;
-    switch (a->type) {
+    FigValueType ta = fig_typeof(*a), tb = fig_typeof(*b);
+    if (ta != tb) return 0;
+    switch (ta) {
         case VAL_NULL:   return 1;
-        case VAL_BOOL:   return a->as.boolean == b->as.boolean;
-        case VAL_INT:    return a->as.integer == b->as.integer;
-        case VAL_FLOAT:  return a->as.number == b->as.number;
-        case VAL_STRING: return strcmp(a->as.string, b->as.string) == 0;
+        case VAL_BOOL:   return AS_BOOL(*a) == AS_BOOL(*b);
+        case VAL_INT:    return AS_INT(*a) == AS_INT(*b);
+        case VAL_FLOAT:  return AS_DOUBLE(*a) == AS_DOUBLE(*b);
+        case VAL_STRING: return AS_STRING(*a) == AS_STRING(*b);
         case VAL_LIST:     return 0;
         case VAL_OBJECT:   return 0;
-        case VAL_FUNCTION: return a->as.function == b->as.function;
-        case VAL_STRUCT_DEF: return a->as.struct_def == b->as.struct_def;
-        case VAL_INSTANCE: return a->as.instance == b->as.instance;
-        case VAL_ENUM:   return strcmp(a->as.enumval->enum_name, b->as.enumval->enum_name) == 0
-                             && strcmp(a->as.enumval->variant_name, b->as.enumval->variant_name) == 0;
-        case VAL_NATIVE_FN: return a->as.native_fn->fn == b->as.native_fn->fn;
-        case VAL_FUTURE: return a->as.future == b->as.future;
+        case VAL_FUNCTION: return AS_FUNCTION(*a) == AS_FUNCTION(*b);
+        case VAL_STRUCT_DEF: return AS_STRUCT_DEF(*a) == AS_STRUCT_DEF(*b);
+        case VAL_INSTANCE: return AS_INSTANCE(*a) == AS_INSTANCE(*b);
+        case VAL_ENUM:   return strcmp(AS_ENUM(*a)->enum_name, AS_ENUM(*b)->enum_name) == 0
+                             && strcmp(AS_ENUM(*a)->variant_name, AS_ENUM(*b)->variant_name) == 0;
+        case VAL_NATIVE_FN: return AS_NATIVE_FN(*a)->fn == AS_NATIVE_FN(*b)->fn;
+        case VAL_FUTURE: return AS_FUTURE(*a) == AS_FUTURE(*b);
     }
     return 0;
 }

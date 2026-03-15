@@ -24,8 +24,8 @@
 
 /* Get a time_t from args: if argc > argIdx and it's INT, use it; else time(NULL) */
 static time_t get_timestamp(FigValue *args, int argc, int argIdx) {
-    if (argc > argIdx && args[argIdx].type == VAL_INT)
-        return (time_t)args[argIdx].as.integer;
+    if (argc > argIdx && IS_INT(args[argIdx]))
+        return (time_t)AS_INT(args[argIdx]);
     return time(NULL);
 }
 
@@ -158,19 +158,19 @@ static FigValue dt_yearday(FigValue *args, int argc,
 static FigValue dt_make(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_INT ||
-        args[1].type != VAL_INT || args[2].type != VAL_INT) {
+    if (argc < 3 || !IS_INT(args[0]) ||
+        !IS_INT(args[1]) || !IS_INT(args[2])) {
         fig_runtime_error(state, 0, "date.make(year, month, day, ...) expects at least 3 ints");
         return fig_null();
     }
     struct tm tm_val;
     memset(&tm_val, 0, sizeof(tm_val));
-    tm_val.tm_year = (int)args[0].as.integer - 1900;
-    tm_val.tm_mon  = (int)args[1].as.integer - 1;
-    tm_val.tm_mday = (int)args[2].as.integer;
-    tm_val.tm_hour = (argc > 3 && args[3].type == VAL_INT) ? (int)args[3].as.integer : 0;
-    tm_val.tm_min  = (argc > 4 && args[4].type == VAL_INT) ? (int)args[4].as.integer : 0;
-    tm_val.tm_sec  = (argc > 5 && args[5].type == VAL_INT) ? (int)args[5].as.integer : 0;
+    tm_val.tm_year = (int)AS_INT(args[0]) - 1900;
+    tm_val.tm_mon  = (int)AS_INT(args[1]) - 1;
+    tm_val.tm_mday = (int)AS_INT(args[2]);
+    tm_val.tm_hour = (argc > 3 && IS_INT(args[3])) ? (int)AS_INT(args[3]) : 0;
+    tm_val.tm_min  = (argc > 4 && IS_INT(args[4])) ? (int)AS_INT(args[4]) : 0;
+    tm_val.tm_sec  = (argc > 5 && IS_INT(args[5])) ? (int)AS_INT(args[5]) : 0;
     tm_val.tm_isdst = -1;
     time_t t = mktime(&tm_val);
     return fig_int((fig_Integer)t);
@@ -194,12 +194,12 @@ static const char *month_names[] = {
 static FigValue dt_format(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "date.format(timestamp, pattern) expects int and string");
         return fig_null();
     }
-    time_t t = (time_t)args[0].as.integer;
-    const char *pat = args[1].as.string;
+    time_t t = (time_t)AS_INT(args[0]);
+    const char *pat = AS_STRING(args[1]);
     struct tm *lt = localtime(&t);
 
     /* Build output manually to control specifiers */
@@ -242,12 +242,12 @@ static int parse_int(const char **p, int digits) {
 static FigValue dt_parse(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "date.parse(dateString, pattern) expects two strings");
         return fig_null();
     }
-    const char *src = args[0].as.string;
-    const char *pat = args[1].as.string;
+    const char *src = AS_STRING(args[0]);
+    const char *pat = AS_STRING(args[1]);
 
     struct tm tm_val;
     memset(&tm_val, 0, sizeof(tm_val));
@@ -286,66 +286,66 @@ static FigValue dt_parse(FigValue *args, int argc,
 static FigValue dt_addSeconds(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "date.addSeconds(timestamp, n) expects two ints");
         return fig_null();
     }
-    return fig_int(args[0].as.integer + args[1].as.integer);
+    return fig_int(AS_INT(args[0]) + AS_INT(args[1]));
 }
 
 /* date.addMinutes(timestamp, n) → int */
 static FigValue dt_addMinutes(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "date.addMinutes(timestamp, n) expects two ints");
         return fig_null();
     }
-    return fig_int(args[0].as.integer + args[1].as.integer * 60);
+    return fig_int(AS_INT(args[0]) + AS_INT(args[1]) * 60);
 }
 
 /* date.addHours(timestamp, n) → int */
 static FigValue dt_addHours(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "date.addHours(timestamp, n) expects two ints");
         return fig_null();
     }
-    return fig_int(args[0].as.integer + args[1].as.integer * 3600);
+    return fig_int(AS_INT(args[0]) + AS_INT(args[1]) * 3600);
 }
 
 /* date.addDays(timestamp, n) → int */
 static FigValue dt_addDays(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "date.addDays(timestamp, n) expects two ints");
         return fig_null();
     }
-    return fig_int(args[0].as.integer + args[1].as.integer * 86400);
+    return fig_int(AS_INT(args[0]) + AS_INT(args[1]) * 86400);
 }
 
 /* date.diff(timestamp1, timestamp2) → int */
 static FigValue dt_diff(FigValue *args, int argc,
                         struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "date.diff(t1, t2) expects two ints");
         return fig_null();
     }
-    return fig_int(args[0].as.integer - args[1].as.integer);
+    return fig_int(AS_INT(args[0]) - AS_INT(args[1]));
 }
 
 /* date.diffDays(timestamp1, timestamp2) → int */
 static FigValue dt_diffDays(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "date.diffDays(t1, t2) expects two ints");
         return fig_null();
     }
-    long long d = args[0].as.integer - args[1].as.integer;
+    long long d = AS_INT(args[0]) - AS_INT(args[1]);
     return fig_int(d / 86400);
 }
 
@@ -357,11 +357,11 @@ static FigValue dt_diffDays(FigValue *args, int argc,
 static FigValue dt_isLeapYear(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "date.isLeapYear(year) expects an int");
         return fig_null();
     }
-    int y = (int)args[0].as.integer;
+    int y = (int)AS_INT(args[0]);
     int leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
     return fig_bool(leap);
 }
@@ -370,12 +370,12 @@ static FigValue dt_isLeapYear(FigValue *args, int argc,
 static FigValue dt_daysInMonth(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "date.daysInMonth(year, month) expects two ints");
         return fig_null();
     }
-    int y = (int)args[0].as.integer;
-    int m = (int)args[1].as.integer;
+    int y = (int)AS_INT(args[0]);
+    int m = (int)AS_INT(args[1]);
     static const int days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
     if (m < 1 || m > 12) {
         fig_runtime_error(state, 0, "date.daysInMonth: month must be 1..12");
@@ -391,11 +391,11 @@ static FigValue dt_daysInMonth(FigValue *args, int argc,
 static FigValue dt_toUTC(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "date.toUTC(timestamp) expects an int");
         return fig_null();
     }
-    time_t t = (time_t)args[0].as.integer;
+    time_t t = (time_t)AS_INT(args[0]);
     struct tm *lt = localtime(&t);
     long offset = lt->tm_gmtoff;
     return fig_int((fig_Integer)(t - offset));
@@ -405,11 +405,11 @@ static FigValue dt_toUTC(FigValue *args, int argc,
 static FigValue dt_toLocal(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "date.toLocal(timestamp) expects an int");
         return fig_null();
     }
-    time_t t = (time_t)args[0].as.integer;
+    time_t t = (time_t)AS_INT(args[0]);
     struct tm *lt = localtime(&t);
     long offset = lt->tm_gmtoff;
     return fig_int((fig_Integer)(t + offset));

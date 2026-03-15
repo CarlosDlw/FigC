@@ -99,6 +99,7 @@ typedef struct {
     ffi_type **atypes;
     int        nargs;
     int        is_variadic;
+    int        cif_ready;
     char      *ret_type_name;
     char     **arg_type_names;
 } FfiFunc;
@@ -110,28 +111,25 @@ static FfiData *ffi_data_new(int tag) {
     return d;
 }
 
-/* Create a FigValue wrapping a raw pointer as a VAL_NATIVE_FN with udata */
+/* Create a FigValue wrapping a raw pointer as an object with ffi metadata */
 static FigValue wrap_pointer(void *ptr) {
     if (!ptr) return fig_null();
     FfiData *d = ffi_data_new(FFI_TAG_PTR);
     d->as.rawptr = ptr;
-    FigValue v;
-    v.type = VAL_OBJECT;
     FigObject *obj = fig_object_new();
     fig_object_set(obj, "__ffi_ptr", fig_int((fig_Integer)(uintptr_t)ptr));
     fig_object_set(obj, "__ffi_data", fig_int((fig_Integer)(uintptr_t)d));
-    v.as.object = obj;
-    return v;
+    return fig_object(obj);
 }
 
 /* Extract raw pointer from a FigValue */
 static void *unwrap_pointer(FigValue v) {
-    if (v.type == VAL_NULL) return NULL;
-    if (v.type == VAL_INT) return (void *)(uintptr_t)v.as.integer;
-    if (v.type == VAL_OBJECT) {
-        FigValue *p = fig_object_get(v.as.object, "__ffi_ptr");
-        if (p && p->type == VAL_INT)
-            return (void *)(uintptr_t)p->as.integer;
+    if (IS_NULL(v)) return NULL;
+    if (IS_INT(v)) return (void *)(uintptr_t)AS_INT(v);
+    if (IS_OBJECT(v)) {
+        FigValue *p = fig_object_get(AS_OBJECT(v), "__ffi_ptr");
+        if (p && IS_INT(*p))
+            return (void *)(uintptr_t)AS_INT(*p);
     }
     return NULL;
 }
@@ -162,12 +160,12 @@ static int has_shared_lib_ext(const char *path) {
 static FigValue ffi_open(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "ffi.open(path) expects a string");
         return fig_null();
     }
 
-    const char *path = args[0].as.string;
+    const char *path = AS_STRING(args[0]);
     void *handle = dlopen(path, RTLD_LAZY);
 
     /* If dlopen failed and path has no shared-lib extension, retry with one */
@@ -198,10 +196,10 @@ static FigValue ffi_close_lib(FigValue *args, int argc,
         fig_runtime_error(state, 0, "ffi.close(lib) expects a library handle");
         return fig_null();
     }
-    if (args[0].type == VAL_OBJECT) {
-        FigValue *h = fig_object_get(args[0].as.object, "__ffi_lib");
-        if (h && h->type == VAL_INT) {
-            void *handle = (void *)(uintptr_t)h->as.integer;
+    if (IS_OBJECT(args[0])) {
+        FigValue *h = fig_object_get(AS_OBJECT(args[0]), "__ffi_lib");
+        if (h && IS_INT(*h)) {
+            void *handle = (void *)(uintptr_t)AS_INT(*h);
             if (handle) dlclose(handle);
         }
     }
@@ -229,6 +227,18 @@ static FigValue ffi_call_handler(FigValue *args, int argc,
     ffi_type **all_types = ff->atypes;
     int total_args = argc;
 
+    /* Lazy CIF preparation for non-variadic on first call */
+    if (!ff->is_variadic && !ff->cif_ready) {
+        ffi_status st = ffi_prep_cif(&ff->cif, FFI_DEFAULT_ABI,
+                                     (unsigned int)ff->nargs, ff->rtype,
+                                     ff->atypes ? ff->atypes : NULL);
+        if (st != FFI_OK) {
+            fig_runtime_error(state, 0, "ffi: failed to prepare CIF");
+            return fig_null();
+        }
+        ff->cif_ready = 1;
+    }
+
     if (ff->is_variadic) {
         total_args = argc;
         all_types = fig_alloc(sizeof(ffi_type *) * (total_args > 0 ? total_args : 1));
@@ -239,7 +249,7 @@ static FigValue ffi_call_handler(FigValue *args, int argc,
 
         /* Variadic args — infer types from FigC values */
         for (int i = ff->nargs; i < total_args; i++) {
-            switch (args[i].type) {
+            switch (fig_typeof(args[i])) {
                 case VAL_INT:    all_types[i] = &ffi_type_sint64; break;
                 case VAL_FLOAT:  all_types[i] = &ffi_type_double; break;
                 case VAL_STRING: all_types[i] = &ffi_type_pointer; break;
@@ -280,38 +290,38 @@ static FigValue ffi_call_handler(FigValue *args, int argc,
 
         if (expected == &ffi_type_sint32 || expected == &ffi_type_uint32) {
             int32_t val = 0;
-            if (args[i].type == VAL_INT) val = (int32_t)args[i].as.integer;
-            else if (args[i].type == VAL_FLOAT) val = (int32_t)args[i].as.number;
-            else if (args[i].type == VAL_BOOL) val = args[i].as.boolean;
+            if (IS_INT(args[i])) val = (int32_t)AS_INT(args[i]);
+            else if (IS_DOUBLE(args[i])) val = (int32_t)AS_DOUBLE(args[i]);
+            else if (IS_BOOL(args[i])) val = AS_BOOL(args[i]);
             memcpy(slot, &val, sizeof(int32_t));
         } else if (expected == &ffi_type_sint64 || expected == &ffi_type_uint64) {
             int64_t val = 0;
-            if (args[i].type == VAL_INT) val = (int64_t)args[i].as.integer;
-            else if (args[i].type == VAL_FLOAT) val = (int64_t)args[i].as.number;
+            if (IS_INT(args[i])) val = (int64_t)AS_INT(args[i]);
+            else if (IS_DOUBLE(args[i])) val = (int64_t)AS_DOUBLE(args[i]);
             memcpy(slot, &val, sizeof(int64_t));
         } else if (expected == &ffi_type_sint16 || expected == &ffi_type_uint16) {
             int16_t val = 0;
-            if (args[i].type == VAL_INT) val = (int16_t)args[i].as.integer;
+            if (IS_INT(args[i])) val = (int16_t)AS_INT(args[i]);
             memcpy(slot, &val, sizeof(int16_t));
         } else if (expected == &ffi_type_sint8 || expected == &ffi_type_uint8) {
             int8_t val = 0;
-            if (args[i].type == VAL_INT) val = (int8_t)args[i].as.integer;
+            if (IS_INT(args[i])) val = (int8_t)AS_INT(args[i]);
             memcpy(slot, &val, sizeof(int8_t));
         } else if (expected == &ffi_type_float) {
             float val = 0.0f;
-            if (args[i].type == VAL_FLOAT) val = (float)args[i].as.number;
-            else if (args[i].type == VAL_INT) val = (float)args[i].as.integer;
+            if (IS_DOUBLE(args[i])) val = (float)AS_DOUBLE(args[i]);
+            else if (IS_INT(args[i])) val = (float)AS_INT(args[i]);
             memcpy(slot, &val, sizeof(float));
         } else if (expected == &ffi_type_double) {
             double val = 0.0;
-            if (args[i].type == VAL_FLOAT) val = args[i].as.number;
-            else if (args[i].type == VAL_INT) val = (double)args[i].as.integer;
+            if (IS_DOUBLE(args[i])) val = AS_DOUBLE(args[i]);
+            else if (IS_INT(args[i])) val = (double)AS_INT(args[i]);
             memcpy(slot, &val, sizeof(double));
         } else if (expected == &ffi_type_pointer) {
             void *ptr = NULL;
-            if (args[i].type == VAL_STRING) {
-                ptr = (void *)args[i].as.string;
-            } else if (args[i].type == VAL_NULL) {
+            if (IS_STRING(args[i])) {
+                ptr = (void *)AS_STRING(args[i]);
+            } else if (IS_NULL(args[i])) {
                 ptr = NULL;
             } else {
                 ptr = unwrap_pointer(args[i]);
@@ -379,23 +389,23 @@ static FigValue ffi_func(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
     /* ffi.func(lib, name, ret_type, [arg_types]) */
-    if (argc < 3 || args[0].type != VAL_OBJECT ||
-        args[1].type != VAL_STRING || args[2].type != VAL_STRING) {
+    if (argc < 3 || !IS_OBJECT(args[0]) ||
+        !IS_STRING(args[1]) || !IS_STRING(args[2])) {
         fig_runtime_error(state, 0,
             "ffi.func(lib, name, ret_type, [arg_types])");
         return fig_null();
     }
 
     /* Get library handle */
-    FigValue *libh = fig_object_get(args[0].as.object, "__ffi_lib");
-    if (!libh || libh->type != VAL_INT) {
+    FigValue *libh = fig_object_get(AS_OBJECT(args[0]), "__ffi_lib");
+    if (!libh || !IS_INT(*libh)) {
         fig_runtime_error(state, 0, "ffi.func: first arg is not a library");
         return fig_null();
     }
-    void *handle = (void *)(uintptr_t)libh->as.integer;
+    void *handle = (void *)(uintptr_t)AS_INT(*libh);
 
     /* Lookup symbol */
-    const char *sym_name = args[1].as.string;
+    const char *sym_name = AS_STRING(args[1]);
     void *sym = dlsym(handle, sym_name);
     if (!sym) {
         fig_runtime_error(state, 0,
@@ -404,7 +414,7 @@ static FigValue ffi_func(FigValue *args, int argc,
     }
 
     /* Return type */
-    const char *rtype_name = args[2].as.string;
+    const char *rtype_name = AS_STRING(args[2]);
     ffi_type *rtype = ffi_type_from_string(rtype_name);
     if (!rtype) {
         fig_runtime_error(state, 0,
@@ -418,13 +428,13 @@ static FigValue ffi_func(FigValue *args, int argc,
     ffi_type **atypes = NULL;
     char **arg_type_names = NULL;
 
-    if (argc >= 4 && args[3].type == VAL_LIST) {
-        FigList *type_list = args[3].as.list;
+    if (argc >= 4 && IS_LIST(args[3])) {
+        FigList *type_list = AS_LIST(args[3]);
         nargs = type_list->count;
 
         /* Check if last arg is "..." (variadic) */
-        if (nargs > 0 && type_list->items[nargs - 1].type == VAL_STRING &&
-            strcmp(type_list->items[nargs - 1].as.string, "...") == 0) {
+        if (nargs > 0 && IS_STRING(type_list->items[nargs - 1]) &&
+            strcmp(AS_STRING(type_list->items[nargs - 1]), "...") == 0) {
             is_variadic = 1;
             nargs--; /* don't include "..." in fixed args */
         }
@@ -433,14 +443,14 @@ static FigValue ffi_func(FigValue *args, int argc,
         arg_type_names = fig_alloc(sizeof(char *) * (nargs > 0 ? nargs : 1));
 
         for (int i = 0; i < nargs; i++) {
-            if (type_list->items[i].type != VAL_STRING) {
+            if (!IS_STRING(type_list->items[i])) {
                 fig_runtime_error(state, 0,
                     "ffi.func: arg type %d must be a string", i);
                 fig_free(atypes);
                 fig_free(arg_type_names);
                 return fig_null();
             }
-            const char *tname = type_list->items[i].as.string;
+            const char *tname = AS_STRING(type_list->items[i]);
             atypes[i] = ffi_type_from_string(tname);
             if (!atypes[i]) {
                 fig_runtime_error(state, 0,
@@ -453,7 +463,7 @@ static FigValue ffi_func(FigValue *args, int argc,
         }
     }
 
-    /* Prepare CIF (for non-variadic; variadic rebuilt each call) */
+    /* Prepare CIF lazily on first call (for non-variadic) */
     FfiFunc *ff = fig_alloc(sizeof(FfiFunc));
     memset(ff, 0, sizeof(FfiFunc));
     ff->sym = sym;
@@ -461,26 +471,9 @@ static FigValue ffi_func(FigValue *args, int argc,
     ff->atypes = atypes;
     ff->nargs = nargs;
     ff->is_variadic = is_variadic;
+    ff->cif_ready = 0;
     ff->ret_type_name = fig_strdup(rtype_name);
     ff->arg_type_names = arg_type_names;
-
-    if (!is_variadic) {
-        ffi_status st = ffi_prep_cif(&ff->cif, FFI_DEFAULT_ABI,
-                                     (unsigned int)nargs, rtype,
-                                     atypes ? atypes : NULL);
-        if (st != FFI_OK) {
-            fig_runtime_error(state, 0,
-                "ffi.func: failed to prepare CIF for '%s'", sym_name);
-            fig_free(ff->ret_type_name);
-            if (arg_type_names) {
-                for (int i = 0; i < nargs; i++) fig_free(arg_type_names[i]);
-                fig_free(arg_type_names);
-            }
-            fig_free(atypes);
-            fig_free(ff);
-            return fig_null();
-        }
-    }
 
     return fig_native_fn(sym_name, ffi_call_handler, ff);
 }
@@ -493,11 +486,11 @@ static FigValue ffi_func(FigValue *args, int argc,
 static FigValue ffi_alloc(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "ffi.alloc(size) expects an integer");
         return fig_null();
     }
-    size_t size = (size_t)args[0].as.integer;
+    size_t size = (size_t)AS_INT(args[0]);
     void *ptr = calloc(1, size);
     if (!ptr) return fig_null();
     return wrap_pointer(ptr);
@@ -517,13 +510,13 @@ static FigValue ffi_free_ptr(FigValue *args, int argc,
 static FigValue ffi_offset(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "ffi.offset(ptr, bytes) expects ptr and int");
         return fig_null();
     }
     void *base = unwrap_pointer(args[0]);
     if (!base) return fig_null();
-    return wrap_pointer((char *)base + args[1].as.integer);
+    return wrap_pointer((char *)base + AS_INT(args[1]));
 }
 
 /* ================================================================
@@ -541,8 +534,8 @@ static FigValue ffi_write_int(FigValue *args, int argc,
     void *ptr = unwrap_pointer(args[0]);
     if (!ptr) { fig_runtime_error(state, 0, "ffi.write_int: null pointer"); return fig_null(); }
     int32_t val = 0;
-    if (args[1].type == VAL_INT) val = (int32_t)args[1].as.integer;
-    else if (args[1].type == VAL_FLOAT) val = (int32_t)args[1].as.number;
+    if (IS_INT(args[1])) val = (int32_t)AS_INT(args[1]);
+    else if (IS_DOUBLE(args[1])) val = (int32_t)AS_DOUBLE(args[1]);
     memcpy(ptr, &val, sizeof(int32_t));
     return fig_null();
 }
@@ -573,8 +566,8 @@ static FigValue ffi_write_long(FigValue *args, int argc,
     void *ptr = unwrap_pointer(args[0]);
     if (!ptr) { fig_runtime_error(state, 0, "ffi.write_long: null pointer"); return fig_null(); }
     int64_t val = 0;
-    if (args[1].type == VAL_INT) val = (int64_t)args[1].as.integer;
-    else if (args[1].type == VAL_FLOAT) val = (int64_t)args[1].as.number;
+    if (IS_INT(args[1])) val = (int64_t)AS_INT(args[1]);
+    else if (IS_DOUBLE(args[1])) val = (int64_t)AS_DOUBLE(args[1]);
     memcpy(ptr, &val, sizeof(int64_t));
     return fig_null();
 }
@@ -605,8 +598,8 @@ static FigValue ffi_write_double(FigValue *args, int argc,
     void *ptr = unwrap_pointer(args[0]);
     if (!ptr) { fig_runtime_error(state, 0, "ffi.write_double: null pointer"); return fig_null(); }
     double val = 0.0;
-    if (args[1].type == VAL_FLOAT) val = args[1].as.number;
-    else if (args[1].type == VAL_INT) val = (double)args[1].as.integer;
+    if (IS_DOUBLE(args[1])) val = AS_DOUBLE(args[1]);
+    else if (IS_INT(args[1])) val = (double)AS_INT(args[1]);
     memcpy(ptr, &val, sizeof(double));
     return fig_null();
 }
@@ -637,8 +630,8 @@ static FigValue ffi_write_float(FigValue *args, int argc,
     void *ptr = unwrap_pointer(args[0]);
     if (!ptr) { fig_runtime_error(state, 0, "ffi.write_float: null pointer"); return fig_null(); }
     float val = 0.0f;
-    if (args[1].type == VAL_FLOAT) val = (float)args[1].as.number;
-    else if (args[1].type == VAL_INT) val = (float)args[1].as.integer;
+    if (IS_DOUBLE(args[1])) val = (float)AS_DOUBLE(args[1]);
+    else if (IS_INT(args[1])) val = (float)AS_INT(args[1]);
     memcpy(ptr, &val, sizeof(float));
     return fig_null();
 }
@@ -669,7 +662,7 @@ static FigValue ffi_write_byte(FigValue *args, int argc,
     void *ptr = unwrap_pointer(args[0]);
     if (!ptr) { fig_runtime_error(state, 0, "ffi.write_byte: null pointer"); return fig_null(); }
     uint8_t val = 0;
-    if (args[1].type == VAL_INT) val = (uint8_t)args[1].as.integer;
+    if (IS_INT(args[1])) val = (uint8_t)AS_INT(args[1]);
     memcpy(ptr, &val, sizeof(uint8_t));
     return fig_null();
 }
@@ -693,14 +686,14 @@ static FigValue ffi_read_byte(FigValue *args, int argc,
 static FigValue ffi_write_string(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "ffi.write_string(ptr, str)");
         return fig_null();
     }
     void *ptr = unwrap_pointer(args[0]);
     if (!ptr) { fig_runtime_error(state, 0, "ffi.write_string: null pointer"); return fig_null(); }
-    size_t len = strlen(args[1].as.string);
-    memcpy(ptr, args[1].as.string, len + 1);
+    size_t len = strlen(AS_STRING(args[1]));
+    memcpy(ptr, AS_STRING(args[1]), len + 1);
     return fig_null();
 }
 
@@ -755,18 +748,18 @@ static FigValue ffi_read_ptr(FigValue *args, int argc,
 static FigValue ffi_int_array(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "ffi.int_array(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     int32_t *arr = (int32_t *)calloc((size_t)list->count, sizeof(int32_t));
     if (!arr) return fig_null();
     for (int i = 0; i < list->count; i++) {
-        if (list->items[i].type == VAL_INT)
-            arr[i] = (int32_t)list->items[i].as.integer;
-        else if (list->items[i].type == VAL_FLOAT)
-            arr[i] = (int32_t)list->items[i].as.number;
+        if (IS_INT(list->items[i]))
+            arr[i] = (int32_t)AS_INT(list->items[i]);
+        else if (IS_DOUBLE(list->items[i]))
+            arr[i] = (int32_t)AS_DOUBLE(list->items[i]);
     }
     return wrap_pointer(arr);
 }
@@ -775,18 +768,18 @@ static FigValue ffi_int_array(FigValue *args, int argc,
 static FigValue ffi_double_array(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "ffi.double_array(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     double *arr = (double *)calloc((size_t)list->count, sizeof(double));
     if (!arr) return fig_null();
     for (int i = 0; i < list->count; i++) {
-        if (list->items[i].type == VAL_FLOAT)
-            arr[i] = list->items[i].as.number;
-        else if (list->items[i].type == VAL_INT)
-            arr[i] = (double)list->items[i].as.integer;
+        if (IS_DOUBLE(list->items[i]))
+            arr[i] = AS_DOUBLE(list->items[i]);
+        else if (IS_INT(list->items[i]))
+            arr[i] = (double)AS_INT(list->items[i]);
     }
     return wrap_pointer(arr);
 }
@@ -795,18 +788,18 @@ static FigValue ffi_double_array(FigValue *args, int argc,
 static FigValue ffi_float_array(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "ffi.float_array(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     float *arr = (float *)calloc((size_t)list->count, sizeof(float));
     if (!arr) return fig_null();
     for (int i = 0; i < list->count; i++) {
-        if (list->items[i].type == VAL_FLOAT)
-            arr[i] = (float)list->items[i].as.number;
-        else if (list->items[i].type == VAL_INT)
-            arr[i] = (float)list->items[i].as.integer;
+        if (IS_DOUBLE(list->items[i]))
+            arr[i] = (float)AS_DOUBLE(list->items[i]);
+        else if (IS_INT(list->items[i]))
+            arr[i] = (float)AS_INT(list->items[i]);
     }
     return wrap_pointer(arr);
 }
@@ -815,14 +808,14 @@ static FigValue ffi_float_array(FigValue *args, int argc,
 static FigValue ffi_to_list(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[1].type != VAL_STRING || args[2].type != VAL_INT) {
+    if (argc < 3 || !IS_STRING(args[1]) || !IS_INT(args[2])) {
         fig_runtime_error(state, 0, "ffi.to_list(ptr, type, count)");
         return fig_null();
     }
     void *ptr = unwrap_pointer(args[0]);
     if (!ptr) return fig_null();
-    const char *type = args[1].as.string;
-    int count = (int)args[2].as.integer;
+    const char *type = AS_STRING(args[1]);
+    int count = (int)AS_INT(args[2]);
 
     FigList *list = fig_list_new();
     for (int i = 0; i < count; i++) {
@@ -892,11 +885,11 @@ static FigValue ffi_struct_get_field(FigValue *args, int argc,
                                     struct FigState *state, void *udata) {
     (void)argc;
     FfiStructInst *inst = (FfiStructInst *)udata;
-    if (!inst || !inst->data || !args || argc < 1 || args[0].type != VAL_STRING) {
+    if (!inst || !inst->data || !args || argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "ffi struct: get(field_name)");
         return fig_null();
     }
-    const char *field_name = args[0].as.string;
+    const char *field_name = AS_STRING(args[0]);
     FfiStructDef *def = inst->def;
 
     for (int i = 0; i < def->field_count; i++) {
@@ -939,11 +932,11 @@ static FigValue ffi_struct_get_field(FigValue *args, int argc,
 static FigValue ffi_struct_set_field(FigValue *args, int argc,
                                     struct FigState *state, void *udata) {
     FfiStructInst *inst = (FfiStructInst *)udata;
-    if (!inst || !inst->data || argc < 2 || args[0].type != VAL_STRING) {
+    if (!inst || !inst->data || argc < 2 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "ffi struct: set(field_name, value)");
         return fig_null();
     }
-    const char *field_name = args[0].as.string;
+    const char *field_name = AS_STRING(args[0]);
     FfiStructDef *def = inst->def;
 
     for (int i = 0; i < def->field_count; i++) {
@@ -952,27 +945,27 @@ static FigValue ffi_struct_set_field(FigValue *args, int argc,
             const char *ft = def->fields[i].type_name;
             if (strcmp(ft, "int") == 0) {
                 int32_t v = 0;
-                if (args[1].type == VAL_INT) v = (int32_t)args[1].as.integer;
-                else if (args[1].type == VAL_FLOAT) v = (int32_t)args[1].as.number;
+                if (IS_INT(args[1])) v = (int32_t)AS_INT(args[1]);
+                else if (IS_DOUBLE(args[1])) v = (int32_t)AS_DOUBLE(args[1]);
                 memcpy(fptr, &v, sizeof(int32_t));
             } else if (strcmp(ft, "long") == 0) {
                 int64_t v = 0;
-                if (args[1].type == VAL_INT) v = (int64_t)args[1].as.integer;
+                if (IS_INT(args[1])) v = (int64_t)AS_INT(args[1]);
                 memcpy(fptr, &v, sizeof(int64_t));
             } else if (strcmp(ft, "double") == 0) {
                 double v = 0.0;
-                if (args[1].type == VAL_FLOAT) v = args[1].as.number;
-                else if (args[1].type == VAL_INT) v = (double)args[1].as.integer;
+                if (IS_DOUBLE(args[1])) v = AS_DOUBLE(args[1]);
+                else if (IS_INT(args[1])) v = (double)AS_INT(args[1]);
                 memcpy(fptr, &v, sizeof(double));
             } else if (strcmp(ft, "float") == 0) {
                 float v = 0.0f;
-                if (args[1].type == VAL_FLOAT) v = (float)args[1].as.number;
-                else if (args[1].type == VAL_INT) v = (float)args[1].as.integer;
+                if (IS_DOUBLE(args[1])) v = (float)AS_DOUBLE(args[1]);
+                else if (IS_INT(args[1])) v = (float)AS_INT(args[1]);
                 memcpy(fptr, &v, sizeof(float));
             } else if (strcmp(ft, "string") == 0) {
                 /* Store pointer to the string (user must keep it alive) */
                 const char *s = NULL;
-                if (args[1].type == VAL_STRING) s = args[1].as.string;
+                if (IS_STRING(args[1])) s = AS_STRING(args[1]);
                 memcpy(fptr, &s, sizeof(void *));
             } else if (strcmp(ft, "ptr") == 0) {
                 void *p = unwrap_pointer(args[1]);
@@ -980,11 +973,11 @@ static FigValue ffi_struct_set_field(FigValue *args, int argc,
             } else if (strcmp(ft, "char") == 0 || strcmp(ft, "uchar") == 0 ||
                        strcmp(ft, "byte") == 0) {
                 uint8_t v = 0;
-                if (args[1].type == VAL_INT) v = (uint8_t)args[1].as.integer;
+                if (IS_INT(args[1])) v = (uint8_t)AS_INT(args[1]);
                 memcpy(fptr, &v, sizeof(uint8_t));
             } else if (strcmp(ft, "short") == 0 || strcmp(ft, "ushort") == 0) {
                 int16_t v = 0;
-                if (args[1].type == VAL_INT) v = (int16_t)args[1].as.integer;
+                if (IS_INT(args[1])) v = (int16_t)AS_INT(args[1]);
                 memcpy(fptr, &v, sizeof(int16_t));
             }
             return fig_null();
@@ -1013,26 +1006,26 @@ static FigValue ffi_struct_new(FigValue *args, int argc,
         const char *ft = def->fields[i].type_name;
         if (strcmp(ft, "int") == 0) {
             int32_t v = 0;
-            if (args[i].type == VAL_INT) v = (int32_t)args[i].as.integer;
-            else if (args[i].type == VAL_FLOAT) v = (int32_t)args[i].as.number;
+            if (IS_INT(args[i])) v = (int32_t)AS_INT(args[i]);
+            else if (IS_DOUBLE(args[i])) v = (int32_t)AS_DOUBLE(args[i]);
             memcpy(fptr, &v, sizeof(int32_t));
         } else if (strcmp(ft, "long") == 0) {
             int64_t v = 0;
-            if (args[i].type == VAL_INT) v = (int64_t)args[i].as.integer;
+            if (IS_INT(args[i])) v = (int64_t)AS_INT(args[i]);
             memcpy(fptr, &v, sizeof(int64_t));
         } else if (strcmp(ft, "double") == 0) {
             double v = 0.0;
-            if (args[i].type == VAL_FLOAT) v = args[i].as.number;
-            else if (args[i].type == VAL_INT) v = (double)args[i].as.integer;
+            if (IS_DOUBLE(args[i])) v = AS_DOUBLE(args[i]);
+            else if (IS_INT(args[i])) v = (double)AS_INT(args[i]);
             memcpy(fptr, &v, sizeof(double));
         } else if (strcmp(ft, "float") == 0) {
             float v = 0.0f;
-            if (args[i].type == VAL_FLOAT) v = (float)args[i].as.number;
-            else if (args[i].type == VAL_INT) v = (float)args[i].as.integer;
+            if (IS_DOUBLE(args[i])) v = (float)AS_DOUBLE(args[i]);
+            else if (IS_INT(args[i])) v = (float)AS_INT(args[i]);
             memcpy(fptr, &v, sizeof(float));
         } else if (strcmp(ft, "string") == 0) {
             const char *s = NULL;
-            if (args[i].type == VAL_STRING) s = args[i].as.string;
+            if (IS_STRING(args[i])) s = AS_STRING(args[i]);
             memcpy(fptr, &s, sizeof(void *));
         } else if (strcmp(ft, "ptr") == 0) {
             void *p = unwrap_pointer(args[i]);
@@ -1040,11 +1033,11 @@ static FigValue ffi_struct_new(FigValue *args, int argc,
         } else if (strcmp(ft, "char") == 0 || strcmp(ft, "uchar") == 0 ||
                    strcmp(ft, "byte") == 0) {
             uint8_t v = 0;
-            if (args[i].type == VAL_INT) v = (uint8_t)args[i].as.integer;
+            if (IS_INT(args[i])) v = (uint8_t)AS_INT(args[i]);
             memcpy(fptr, &v, sizeof(uint8_t));
         } else if (strcmp(ft, "short") == 0 || strcmp(ft, "ushort") == 0) {
             int16_t v = 0;
-            if (args[i].type == VAL_INT) v = (int16_t)args[i].as.integer;
+            if (IS_INT(args[i])) v = (int16_t)AS_INT(args[i]);
             memcpy(fptr, &v, sizeof(int16_t));
         }
     }
@@ -1096,11 +1089,11 @@ static FigValue ffi_struct_new(FigValue *args, int argc,
 static FigValue ffi_struct_def(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_OBJECT) {
+    if (argc < 1 || !IS_OBJECT(args[0])) {
         fig_runtime_error(state, 0, "ffi.struct({field: type, ...})");
         return fig_null();
     }
-    FigObject *schema = args[0].as.object;
+    FigObject *schema = AS_OBJECT(args[0]);
 
     FfiStructDef *def = fig_alloc(sizeof(FfiStructDef));
     def->name = fig_strdup("ffi_struct");
@@ -1112,7 +1105,7 @@ static FigValue ffi_struct_def(FigValue *args, int argc,
     size_t max_align = 1;
 
     for (int i = 0; i < schema->count; i++) {
-        if (schema->values[i].type != VAL_STRING) {
+        if (!IS_STRING(schema->values[i])) {
             fig_runtime_error(state, 0,
                 "ffi.struct: field '%s' type must be a string", schema->keys[i]);
             fig_free(def->fields);
@@ -1120,7 +1113,7 @@ static FigValue ffi_struct_def(FigValue *args, int argc,
             fig_free(def);
             return fig_null();
         }
-        const char *type_name = schema->values[i].as.string;
+        const char *type_name = AS_STRING(schema->values[i]);
         size_t size = ffi_sizeof_type(type_name);
         if (size == 0) {
             fig_runtime_error(state, 0,
@@ -1217,21 +1210,21 @@ static void ffi_callback_trampoline(ffi_cif *cif, void *ret,
     ffi_type *rtype = cif->rtype;
     if (rtype == &ffi_type_sint32 || rtype == &ffi_type_uint32) {
         int32_t v = 0;
-        if (result.type == VAL_INT) v = (int32_t)result.as.integer;
-        else if (result.type == VAL_FLOAT) v = (int32_t)result.as.number;
+        if (IS_INT(result)) v = (int32_t)AS_INT(result);
+        else if (IS_DOUBLE(result)) v = (int32_t)AS_DOUBLE(result);
         memcpy(ret, &v, sizeof(int32_t));
     } else if (rtype == &ffi_type_sint64 || rtype == &ffi_type_uint64) {
         int64_t v = 0;
-        if (result.type == VAL_INT) v = (int64_t)result.as.integer;
+        if (IS_INT(result)) v = (int64_t)AS_INT(result);
         memcpy(ret, &v, sizeof(int64_t));
     } else if (rtype == &ffi_type_double) {
         double v = 0.0;
-        if (result.type == VAL_FLOAT) v = result.as.number;
-        else if (result.type == VAL_INT) v = (double)result.as.integer;
+        if (IS_DOUBLE(result)) v = AS_DOUBLE(result);
+        else if (IS_INT(result)) v = (double)AS_INT(result);
         memcpy(ret, &v, sizeof(double));
     } else if (rtype == &ffi_type_float) {
         float v = 0.0f;
-        if (result.type == VAL_FLOAT) v = (float)result.as.number;
+        if (IS_DOUBLE(result)) v = (float)AS_DOUBLE(result);
         memcpy(ret, &v, sizeof(float));
     } else if (rtype == &ffi_type_pointer) {
         void *v = unwrap_pointer(result);
@@ -1246,14 +1239,14 @@ static void ffi_callback_trampoline(ffi_cif *cif, void *ret,
 static FigValue ffi_callback(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_STRING ||
-        args[1].type != VAL_LIST || args[2].type != VAL_FUNCTION) {
+    if (argc < 3 || !IS_STRING(args[0]) ||
+        !IS_LIST(args[1]) || !IS_FUNCTION(args[2])) {
         fig_runtime_error(state, 0,
             "ffi.callback(ret_type, [arg_types], fn)");
         return fig_null();
     }
 
-    const char *rtype_name = args[0].as.string;
+    const char *rtype_name = AS_STRING(args[0]);
     ffi_type *rtype = ffi_type_from_string(rtype_name);
     if (!rtype) {
         fig_runtime_error(state, 0,
@@ -1261,36 +1254,36 @@ static FigValue ffi_callback(FigValue *args, int argc,
         return fig_null();
     }
 
-    FigList *type_list = args[1].as.list;
+    FigList *type_list = AS_LIST(args[1]);
     int nargs = type_list->count;
     ffi_type **atypes = fig_alloc(sizeof(ffi_type *) * (nargs > 0 ? nargs : 1));
     char **atype_names = fig_alloc(sizeof(char *) * (nargs > 0 ? nargs : 1));
 
     for (int i = 0; i < nargs; i++) {
-        if (type_list->items[i].type != VAL_STRING) {
+        if (!IS_STRING(type_list->items[i])) {
             fig_runtime_error(state, 0,
                 "ffi.callback: arg type %d must be a string", i);
             fig_free(atypes);
             fig_free(atype_names);
             return fig_null();
         }
-        atypes[i] = ffi_type_from_string(type_list->items[i].as.string);
+        atypes[i] = ffi_type_from_string(AS_STRING(type_list->items[i]));
         if (!atypes[i]) {
             fig_runtime_error(state, 0,
                 "ffi.callback: unknown arg type '%s'",
-                type_list->items[i].as.string);
+                AS_STRING(type_list->items[i]));
             fig_free(atypes);
             fig_free(atype_names);
             return fig_null();
         }
-        atype_names[i] = fig_strdup(type_list->items[i].as.string);
+        atype_names[i] = fig_strdup(AS_STRING(type_list->items[i]));
     }
 
     /* Create closure */
     FfiCallbackCtx *ctx = fig_alloc(sizeof(FfiCallbackCtx));
     /* Deep-copy the function so it survives after args are freed */
     FigValue fn_copy = fig_value_copy(args[2]);
-    ctx->fn = fn_copy.as.function;
+    ctx->fn = AS_FUNCTION(fn_copy);
     ctx->state = state;
     ctx->nargs = nargs;
     ctx->arg_types = atypes;
@@ -1346,18 +1339,18 @@ static FigValue ffi_callback(FigValue *args, int argc,
 static FigValue ffi_free_callback(FigValue *args, int argc,
                                   struct FigState *state, void *udata) {
     (void)udata; (void)state;
-    if (argc < 1 || args[0].type != VAL_OBJECT) return fig_null();
-    FigObject *obj = args[0].as.object;
+    if (argc < 1 || !IS_OBJECT(args[0])) return fig_null();
+    FigObject *obj = AS_OBJECT(args[0]);
 
     FigValue *closure_v = fig_object_get(obj, "__ffi_closure");
-    if (closure_v && closure_v->type == VAL_INT) {
-        ffi_closure *closure = (ffi_closure *)(uintptr_t)closure_v->as.integer;
+    if (closure_v && IS_INT(*closure_v)) {
+        ffi_closure *closure = (ffi_closure *)(uintptr_t)AS_INT(*closure_v);
         if (closure) ffi_closure_free(closure);
     }
 
     FigValue *ctx_v = fig_object_get(obj, "__ffi_cb_ctx");
-    if (ctx_v && ctx_v->type == VAL_INT) {
-        FfiCallbackCtx *ctx = (FfiCallbackCtx *)(uintptr_t)ctx_v->as.integer;
+    if (ctx_v && IS_INT(*ctx_v)) {
+        FfiCallbackCtx *ctx = (FfiCallbackCtx *)(uintptr_t)AS_INT(*ctx_v);
         if (ctx) {
             /* Free the deep-copied function */
             if (ctx->fn) {
@@ -1373,8 +1366,8 @@ static FigValue ffi_free_callback(FigValue *args, int argc,
     }
 
     FigValue *cif_v = fig_object_get(obj, "__ffi_cb_cif");
-    if (cif_v && cif_v->type == VAL_INT) {
-        ffi_cif *cif = (ffi_cif *)(uintptr_t)cif_v->as.integer;
+    if (cif_v && IS_INT(*cif_v)) {
+        ffi_cif *cif = (ffi_cif *)(uintptr_t)AS_INT(*cif_v);
         if (cif) fig_free(cif);
     }
 
@@ -1389,14 +1382,14 @@ static FigValue ffi_free_callback(FigValue *args, int argc,
 static FigValue ffi_sizeof_fn(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "ffi.sizeof_type(type_name)");
         return fig_null();
     }
-    size_t sz = ffi_sizeof_type(args[0].as.string);
+    size_t sz = ffi_sizeof_type(AS_STRING(args[0]));
     if (sz == 0) {
         fig_runtime_error(state, 0,
-            "ffi.sizeof_type: unknown type '%s'", args[0].as.string);
+            "ffi.sizeof_type: unknown type '%s'", AS_STRING(args[0]));
         return fig_null();
     }
     return fig_int((fig_Integer)sz);
@@ -1433,8 +1426,8 @@ static FigValue ffi_cast_int(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata; (void)state;
     if (argc < 1) return fig_int(0);
-    if (args[0].type == VAL_INT) return args[0];
-    if (args[0].type == VAL_FLOAT) return fig_int((fig_Integer)args[0].as.number);
+    if (IS_INT(args[0])) return args[0];
+    if (IS_DOUBLE(args[0])) return fig_int((fig_Integer)AS_DOUBLE(args[0]));
     void *ptr = unwrap_pointer(args[0]);
     return fig_int((fig_Integer)(uintptr_t)ptr);
 }
@@ -1444,8 +1437,8 @@ static FigValue ffi_cast_double(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata; (void)state;
     if (argc < 1) return fig_float(0.0);
-    if (args[0].type == VAL_FLOAT) return args[0];
-    if (args[0].type == VAL_INT) return fig_float((fig_Number)args[0].as.integer);
+    if (IS_DOUBLE(args[0])) return args[0];
+    if (IS_INT(args[0])) return fig_float((fig_Number)AS_INT(args[0]));
     return fig_float(0.0);
 }
 
@@ -1457,7 +1450,7 @@ static FigValue ffi_cast_string(FigValue *args, int argc,
         fig_runtime_error(state, 0, "ffi.cast_string(ptr)");
         return fig_null();
     }
-    if (args[0].type == VAL_STRING) return fig_string(args[0].as.string);
+    if (IS_STRING(args[0])) return fig_string(AS_STRING(args[0]));
     void *ptr = unwrap_pointer(args[0]);
     if (!ptr) return fig_null();
     return fig_string((const char *)ptr);
@@ -1467,7 +1460,7 @@ static FigValue ffi_cast_string(FigValue *args, int argc,
 static FigValue ffi_memcpy_fn(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[2].type != VAL_INT) {
+    if (argc < 3 || !IS_INT(args[2])) {
         fig_runtime_error(state, 0, "ffi.memcpy(dest, src, n)");
         return fig_null();
     }
@@ -1477,7 +1470,7 @@ static FigValue ffi_memcpy_fn(FigValue *args, int argc,
         fig_runtime_error(state, 0, "ffi.memcpy: null pointer");
         return fig_null();
     }
-    size_t n = (size_t)args[2].as.integer;
+    size_t n = (size_t)AS_INT(args[2]);
     memcpy(dest, src, n);
     return fig_null();
 }
@@ -1486,7 +1479,7 @@ static FigValue ffi_memcpy_fn(FigValue *args, int argc,
 static FigValue ffi_memset_fn(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[1].type != VAL_INT || args[2].type != VAL_INT) {
+    if (argc < 3 || !IS_INT(args[1]) || !IS_INT(args[2])) {
         fig_runtime_error(state, 0, "ffi.memset(ptr, value, n)");
         return fig_null();
     }
@@ -1495,7 +1488,7 @@ static FigValue ffi_memset_fn(FigValue *args, int argc,
         fig_runtime_error(state, 0, "ffi.memset: null pointer");
         return fig_null();
     }
-    memset(ptr, (int)args[1].as.integer, (size_t)args[2].as.integer);
+    memset(ptr, (int)AS_INT(args[1]), (size_t)AS_INT(args[2]));
     return fig_null();
 }
 
@@ -1504,7 +1497,7 @@ static FigValue ffi_is_null(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata; (void)state;
     if (argc < 1) return fig_bool(1);
-    if (args[0].type == VAL_NULL) return fig_bool(1);
+    if (IS_NULL(args[0])) return fig_bool(1);
     void *ptr = unwrap_pointer(args[0]);
     return fig_bool(ptr == NULL);
 }
@@ -1513,28 +1506,28 @@ static FigValue ffi_is_null(FigValue *args, int argc,
 static FigValue ffi_string_to_ptr(FigValue *args, int argc,
                                   struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "ffi.string_to_ptr(str) expects a string");
         return fig_null();
     }
-    return wrap_pointer((void *)args[0].as.string);
+    return wrap_pointer((void *)AS_STRING(args[0]));
 }
 
 /* ffi.symbol(lib, name) → ptr   (raw dlsym without type info) */
 static FigValue ffi_symbol(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_OBJECT || args[1].type != VAL_STRING) {
+    if (argc < 2 || !IS_OBJECT(args[0]) || !IS_STRING(args[1])) {
         fig_runtime_error(state, 0, "ffi.symbol(lib, name) expects lib and string");
         return fig_null();
     }
-    FigValue *libh = fig_object_get(args[0].as.object, "__ffi_lib");
-    if (!libh || libh->type != VAL_INT) {
+    FigValue *libh = fig_object_get(AS_OBJECT(args[0]), "__ffi_lib");
+    if (!libh || !IS_INT(*libh)) {
         fig_runtime_error(state, 0, "ffi.symbol: first arg is not a library");
         return fig_null();
     }
-    void *handle = (void *)(uintptr_t)libh->as.integer;
-    void *sym = dlsym(handle, args[1].as.string);
+    void *handle = (void *)(uintptr_t)AS_INT(*libh);
+    void *sym = dlsym(handle, AS_STRING(args[1]));
     if (!sym) return fig_null();
     return wrap_pointer(sym);
 }

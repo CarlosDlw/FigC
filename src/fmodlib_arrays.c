@@ -58,8 +58,8 @@ static FigValue call_callback(FigFunction *fn, FigValue *args, int argc,
 /* ---- Helper: extract numeric value as double ---- */
 
 static int to_number(FigValue v, double *out) {
-    if (v.type == VAL_INT) { *out = (double)v.as.integer; return 1; }
-    if (v.type == VAL_FLOAT) { *out = v.as.number; return 1; }
+    if (IS_INT(v)) { *out = (double)AS_INT(v); return 1; }
+    if (IS_DOUBLE(v)) { *out = AS_DOUBLE(v); return 1; }
     return 0;
 }
 
@@ -69,23 +69,23 @@ static int to_number(FigValue v, double *out) {
 static FigValue arr_len(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.len(list) expects a list");
         return fig_null();
     }
-    return fig_int(args[0].as.list->count);
+    return fig_int(AS_LIST(args[0])->count);
 }
 
 /* arrays.get(list, index, default?) → value */
 static FigValue arr_get(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "arrays.get(list, index, default?) expects list and int");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    fig_Integer idx = args[1].as.integer;
+    FigList *list = AS_LIST(args[0]);
+    fig_Integer idx = AS_INT(args[1]);
     if (idx < 0 || idx >= list->count) {
         return argc >= 3 ? fig_value_copy(args[2]) : fig_null();
     }
@@ -96,11 +96,11 @@ static FigValue arr_get(FigValue *args, int argc,
 static FigValue arr_first(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.first(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) return fig_null();
     return fig_value_copy(list->items[0]);
 }
@@ -109,11 +109,11 @@ static FigValue arr_first(FigValue *args, int argc,
 static FigValue arr_last(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.last(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) return fig_null();
     return fig_value_copy(list->items[list->count - 1]);
 }
@@ -122,11 +122,11 @@ static FigValue arr_last(FigValue *args, int argc,
 static FigValue arr_isEmpty(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.isEmpty(list) expects a list");
         return fig_null();
     }
-    return fig_bool(args[0].as.list->count == 0);
+    return fig_bool(AS_LIST(args[0])->count == 0);
 }
 
 /* ==== Addition and Removal ==== */
@@ -135,11 +135,11 @@ static FigValue arr_isEmpty(FigValue *args, int argc,
 static FigValue arr_push(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.push(list, value) expects a list");
         return fig_null();
     }
-    fig_list_push(args[0].as.list, fig_value_copy(args[1]));
+    fig_list_push(AS_LIST(args[0]), fig_value_copy(args[1]));
     return fig_null();
 }
 
@@ -147,11 +147,11 @@ static FigValue arr_push(FigValue *args, int argc,
 static FigValue arr_pop(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.pop(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) return fig_null();
     FigValue val = list->items[--list->count];
     return val;
@@ -161,11 +161,11 @@ static FigValue arr_pop(FigValue *args, int argc,
 static FigValue arr_unshift(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.unshift(list, value) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     /* Ensure capacity */
     if (list->count >= list->capacity) {
         list->capacity *= 2;
@@ -184,11 +184,11 @@ static FigValue arr_unshift(FigValue *args, int argc,
 static FigValue arr_shift(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.shift(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) return fig_null();
     FigValue val = list->items[0];
     /* Shift all elements left */
@@ -203,12 +203,12 @@ static FigValue arr_shift(FigValue *args, int argc,
 static FigValue arr_insert(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 3 || args[0].type != VAL_LIST || args[1].type != VAL_INT) {
+    if (argc < 3 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "arrays.insert(list, index, value) expects list, int, value");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    fig_Integer idx = args[1].as.integer;
+    FigList *list = AS_LIST(args[0]);
+    fig_Integer idx = AS_INT(args[1]);
     if (idx < 0) idx = 0;
     if (idx > list->count) idx = list->count;
     /* Ensure capacity */
@@ -229,12 +229,12 @@ static FigValue arr_insert(FigValue *args, int argc,
 static FigValue arr_remove(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "arrays.remove(list, index) expects list and int");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    fig_Integer idx = args[1].as.integer;
+    FigList *list = AS_LIST(args[0]);
+    fig_Integer idx = AS_INT(args[1]);
     if (idx < 0 || idx >= list->count) {
         fig_runtime_error(state, 0, "arrays.remove: index %lld out of bounds", idx);
         return fig_null();
@@ -252,11 +252,11 @@ static FigValue arr_remove(FigValue *args, int argc,
 static FigValue arr_clear(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.clear(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     for (int i = 0; i < list->count; i++) {
         fig_value_free(&list->items[i]);
     }
@@ -270,11 +270,11 @@ static FigValue arr_clear(FigValue *args, int argc,
 static FigValue arr_indexOf(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.indexOf(list, value) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     for (int i = 0; i < list->count; i++) {
         if (fig_values_equal(&list->items[i], &args[1])) {
             return fig_int(i);
@@ -287,11 +287,11 @@ static FigValue arr_indexOf(FigValue *args, int argc,
 static FigValue arr_lastIndexOf(FigValue *args, int argc,
                                  struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.lastIndexOf(list, value) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     for (int i = list->count - 1; i >= 0; i--) {
         if (fig_values_equal(&list->items[i], &args[1])) {
             return fig_int(i);
@@ -304,11 +304,11 @@ static FigValue arr_lastIndexOf(FigValue *args, int argc,
 static FigValue arr_contains(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.contains(list, value) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     for (int i = 0; i < list->count; i++) {
         if (fig_values_equal(&list->items[i], &args[1])) {
             return fig_bool(1);
@@ -321,12 +321,12 @@ static FigValue arr_contains(FigValue *args, int argc,
 static FigValue arr_find(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.find(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[1] = { list->items[i] };
         FigValue result = call_callback(fn, cb_args, 1, state);
@@ -341,12 +341,12 @@ static FigValue arr_find(FigValue *args, int argc,
 static FigValue arr_findIndex(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.findIndex(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[1] = { list->items[i] };
         FigValue result = call_callback(fn, cb_args, 1, state);
@@ -361,12 +361,12 @@ static FigValue arr_findIndex(FigValue *args, int argc,
 static FigValue arr_count(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.count(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     int cnt = 0;
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[1] = { list->items[i] };
@@ -383,12 +383,12 @@ static FigValue arr_count(FigValue *args, int argc,
 static FigValue arr_map(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.map(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     FigList *result = fig_list_new();
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[2] = { list->items[i], fig_int(i) };
@@ -402,12 +402,12 @@ static FigValue arr_map(FigValue *args, int argc,
 static FigValue arr_filter(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.filter(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     FigList *result = fig_list_new();
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[1] = { list->items[i] };
@@ -424,12 +424,12 @@ static FigValue arr_filter(FigValue *args, int argc,
 static FigValue arr_reduce(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.reduce(list, fn, initial?) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     int start = 0;
     FigValue acc;
     if (argc >= 3) {
@@ -454,12 +454,12 @@ static FigValue arr_reduce(FigValue *args, int argc,
 static FigValue arr_forEach(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.forEach(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[2] = { list->items[i], fig_int(i) };
         FigValue result = call_callback(fn, cb_args, fn->param_count > 1 ? 2 : 1, state);
@@ -472,15 +472,15 @@ static FigValue arr_forEach(FigValue *args, int argc,
 static FigValue arr_flat(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.flat(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     FigList *result = fig_list_new();
     for (int i = 0; i < list->count; i++) {
-        if (list->items[i].type == VAL_LIST) {
-            FigList *inner = list->items[i].as.list;
+        if (IS_LIST(list->items[i])) {
+            FigList *inner = AS_LIST(list->items[i]);
             for (int j = 0; j < inner->count; j++) {
                 fig_list_push(result, fig_value_copy(inner->items[j]));
             }
@@ -495,18 +495,18 @@ static FigValue arr_flat(FigValue *args, int argc,
 static FigValue arr_flatMap(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.flatMap(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     FigList *result = fig_list_new();
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[1] = { list->items[i] };
         FigValue mapped = call_callback(fn, cb_args, 1, state);
-        if (mapped.type == VAL_LIST) {
-            FigList *inner = mapped.as.list;
+        if (IS_LIST(mapped)) {
+            FigList *inner = AS_LIST(mapped);
             for (int j = 0; j < inner->count; j++) {
                 fig_list_push(result, fig_value_copy(inner->items[j]));
             }
@@ -548,8 +548,8 @@ static int compare_with_fn(const void *a, const void *b) {
     FigValue cb_args[2] = { *va, *vb };
     FigValue result = call_callback(sort_comparator, cb_args, 2, sort_state);
     int cmp = 0;
-    if (result.type == VAL_INT) cmp = (int)result.as.integer;
-    else if (result.type == VAL_FLOAT) cmp = (int)result.as.number;
+    if (IS_INT(result)) cmp = (int)AS_INT(result);
+    else if (IS_DOUBLE(result)) cmp = (int)AS_DOUBLE(result);
     fig_value_free(&result);
     return cmp;
 }
@@ -558,15 +558,15 @@ static int compare_with_fn(const void *a, const void *b) {
 static FigValue arr_sort(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.sort(list, fn?) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count <= 1) return fig_null();
 
-    if (argc >= 2 && args[1].type == VAL_FUNCTION) {
-        sort_comparator = args[1].as.function;
+    if (argc >= 2 && IS_FUNCTION(args[1])) {
+        sort_comparator = AS_FUNCTION(args[1]);
         sort_state = state;
         qsort(list->items, list->count, sizeof(FigValue), compare_with_fn);
         sort_comparator = NULL;
@@ -581,11 +581,11 @@ static FigValue arr_sort(FigValue *args, int argc,
 static FigValue arr_reverse(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.reverse(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     for (int i = 0, j = list->count - 1; i < j; i++, j--) {
         FigValue tmp = list->items[i];
         list->items[i] = list->items[j];
@@ -600,15 +600,15 @@ static FigValue arr_reverse(FigValue *args, int argc,
 static FigValue arr_slice(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "arrays.slice(list, start, end?) expects list and int");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    int start = (int)args[1].as.integer;
+    FigList *list = AS_LIST(args[0]);
+    int start = (int)AS_INT(args[1]);
     int end = list->count;
-    if (argc >= 3 && args[2].type == VAL_INT) {
-        end = (int)args[2].as.integer;
+    if (argc >= 3 && IS_INT(args[2])) {
+        end = (int)AS_INT(args[2]);
     }
     if (start < 0) start = 0;
     if (end > list->count) end = list->count;
@@ -624,12 +624,12 @@ static FigValue arr_slice(FigValue *args, int argc,
 static FigValue arr_concat(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "arrays.concat(list1, list2) expects two lists");
         return fig_null();
     }
-    FigList *a = args[0].as.list;
-    FigList *b = args[1].as.list;
+    FigList *a = AS_LIST(args[0]);
+    FigList *b = AS_LIST(args[1]);
     FigList *result = fig_list_new();
     for (int i = 0; i < a->count; i++) {
         fig_list_push(result, fig_value_copy(a->items[i]));
@@ -644,14 +644,14 @@ static FigValue arr_concat(FigValue *args, int argc,
 static FigValue arr_join(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.join(list, separator?) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     const char *sep = ",";
-    if (argc >= 2 && args[1].type == VAL_STRING) {
-        sep = args[1].as.string;
+    if (argc >= 2 && IS_STRING(args[1])) {
+        sep = AS_STRING(args[1]);
     }
     int sep_len = (int)strlen(sep);
 
@@ -692,12 +692,12 @@ static FigValue arr_join(FigValue *args, int argc,
 static FigValue arr_zip(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "arrays.zip(list1, list2) expects two lists");
         return fig_null();
     }
-    FigList *a = args[0].as.list;
-    FigList *b = args[1].as.list;
+    FigList *a = AS_LIST(args[0]);
+    FigList *b = AS_LIST(args[1]);
     int len = a->count < b->count ? a->count : b->count;
     FigList *result = fig_list_new();
     for (int i = 0; i < len; i++) {
@@ -713,12 +713,12 @@ static FigValue arr_zip(FigValue *args, int argc,
 static FigValue arr_chunk(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "arrays.chunk(list, size) expects list and int");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    int size = (int)args[1].as.integer;
+    FigList *list = AS_LIST(args[0]);
+    int size = (int)AS_INT(args[1]);
     if (size <= 0) {
         fig_runtime_error(state, 0, "arrays.chunk: size must be > 0");
         return fig_null();
@@ -740,12 +740,12 @@ static FigValue arr_chunk(FigValue *args, int argc,
 static FigValue arr_every(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.every(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[1] = { list->items[i] };
         FigValue result = call_callback(fn, cb_args, 1, state);
@@ -760,12 +760,12 @@ static FigValue arr_every(FigValue *args, int argc,
 static FigValue arr_some(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_FUNCTION) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_FUNCTION(args[1])) {
         fig_runtime_error(state, 0, "arrays.some(list, fn) expects list and function");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
-    FigFunction *fn = args[1].as.function;
+    FigList *list = AS_LIST(args[0]);
+    FigFunction *fn = AS_FUNCTION(args[1]);
     for (int i = 0; i < list->count; i++) {
         FigValue cb_args[1] = { list->items[i] };
         FigValue result = call_callback(fn, cb_args, 1, state);
@@ -782,11 +782,11 @@ static FigValue arr_some(FigValue *args, int argc,
 static FigValue arr_unique(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.unique(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     int write = 0;
     for (int i = 0; i < list->count; i++) {
         int found = 0;
@@ -811,12 +811,12 @@ static FigValue arr_unique(FigValue *args, int argc,
 static FigValue arr_diff(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "arrays.diff(list1, list2) expects two lists");
         return fig_null();
     }
-    FigList *a = args[0].as.list;
-    FigList *b = args[1].as.list;
+    FigList *a = AS_LIST(args[0]);
+    FigList *b = AS_LIST(args[1]);
     FigList *result = fig_list_new();
     for (int i = 0; i < a->count; i++) {
         int found = 0;
@@ -837,12 +837,12 @@ static FigValue arr_diff(FigValue *args, int argc,
 static FigValue arr_intersect(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_LIST) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_LIST(args[1])) {
         fig_runtime_error(state, 0, "arrays.intersect(list1, list2) expects two lists");
         return fig_null();
     }
-    FigList *a = args[0].as.list;
-    FigList *b = args[1].as.list;
+    FigList *a = AS_LIST(args[0]);
+    FigList *b = AS_LIST(args[1]);
     FigList *result = fig_list_new();
     for (int i = 0; i < a->count; i++) {
         int found = 0;
@@ -865,11 +865,11 @@ static FigValue arr_intersect(FigValue *args, int argc,
 static FigValue arr_clone(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.clone(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     FigList *result = fig_list_new();
     for (int i = 0; i < list->count; i++) {
         fig_list_push(result, fig_value_copy(list->items[i]));
@@ -883,11 +883,11 @@ static FigValue arr_clone(FigValue *args, int argc,
 static FigValue arr_sum(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.sum(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     int has_float = 0;
     double sum = 0;
     for (int i = 0; i < list->count; i++) {
@@ -896,7 +896,7 @@ static FigValue arr_sum(FigValue *args, int argc,
             fig_runtime_error(state, 0, "arrays.sum: non-numeric element at index %d", i);
             return fig_null();
         }
-        if (list->items[i].type == VAL_FLOAT) has_float = 1;
+        if (IS_DOUBLE(list->items[i])) has_float = 1;
         sum += n;
     }
     if (has_float) return fig_float(sum);
@@ -907,11 +907,11 @@ static FigValue arr_sum(FigValue *args, int argc,
 static FigValue arr_min(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.min(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) return fig_null();
     int min_idx = 0;
     double min_val;
@@ -934,11 +934,11 @@ static FigValue arr_min(FigValue *args, int argc,
 static FigValue arr_max(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "arrays.max(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) return fig_null();
     int max_idx = 0;
     double max_val;

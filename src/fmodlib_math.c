@@ -27,13 +27,13 @@
 ** ---------------------------------------------------------------- */
 
 static double to_number(FigValue v) {
-    if (v.type == VAL_INT) return (double)v.as.integer;
-    if (v.type == VAL_FLOAT) return v.as.number;
+    if (IS_INT(v)) return (double)AS_INT(v);
+    if (IS_DOUBLE(v)) return AS_DOUBLE(v);
     return 0.0;
 }
 
 static int is_number(FigValue v) {
-    return v.type == VAL_INT || v.type == VAL_FLOAT;
+    return IS_INT(v) || IS_DOUBLE(v);
 }
 
 static int seeded = 0;
@@ -57,11 +57,11 @@ static FigValue math_abs(FigValue *args, int argc,
         fig_runtime_error(state, 0, "math.abs(x) expects a number");
         return fig_null();
     }
-    if (args[0].type == VAL_INT) {
-        fig_Integer v = args[0].as.integer;
+    if (IS_INT(args[0])) {
+        fig_Integer v = AS_INT(args[0]);
         return fig_int(v < 0 ? -v : v);
     }
-    return fig_float(fabs(args[0].as.number));
+    return fig_float(fabs(AS_DOUBLE(args[0])));
 }
 
 /* math.sign(x) → int */
@@ -544,8 +544,8 @@ static FigValue math_mod(FigValue *args, int argc,
         fig_runtime_error(state, 0, "math.mod(a, b) expects two numbers");
         return fig_null();
     }
-    if (args[0].type == VAL_INT && args[1].type == VAL_INT) {
-        fig_Integer a = args[0].as.integer, b = args[1].as.integer;
+    if (IS_INT(args[0]) && IS_INT(args[1])) {
+        fig_Integer a = AS_INT(args[0]), b = AS_INT(args[1]);
         if (b == 0) {
             fig_runtime_error(state, 0, "math.mod: division by zero");
             return fig_null();
@@ -588,8 +588,8 @@ static FigValue math_divmod(FigValue *args, int argc,
         fig_runtime_error(state, 0, "math.divmod(a, b) expects two numbers");
         return fig_null();
     }
-    if (args[0].type == VAL_INT && args[1].type == VAL_INT) {
-        fig_Integer a = args[0].as.integer, b = args[1].as.integer;
+    if (IS_INT(args[0]) && IS_INT(args[1])) {
+        fig_Integer a = AS_INT(args[0]), b = AS_INT(args[1]);
         if (b == 0) {
             fig_runtime_error(state, 0, "math.divmod: division by zero");
             return fig_null();
@@ -636,7 +636,7 @@ static FigValue math_isNaN(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata; (void)state;
     if (argc < 1) return fig_bool(0);
-    if (args[0].type == VAL_FLOAT) return fig_bool(isnan(args[0].as.number));
+    if (IS_DOUBLE(args[0])) return fig_bool(isnan(AS_DOUBLE(args[0])));
     return fig_bool(0);
 }
 
@@ -645,7 +645,7 @@ static FigValue math_isInf(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata; (void)state;
     if (argc < 1) return fig_bool(0);
-    if (args[0].type == VAL_FLOAT) return fig_bool(isinf(args[0].as.number));
+    if (IS_DOUBLE(args[0])) return fig_bool(isinf(AS_DOUBLE(args[0])));
     return fig_bool(0);
 }
 
@@ -654,8 +654,8 @@ static FigValue math_isFinite(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata; (void)state;
     if (argc < 1) return fig_bool(0);
-    if (args[0].type == VAL_INT) return fig_bool(1);
-    if (args[0].type == VAL_FLOAT) return fig_bool(isfinite(args[0].as.number));
+    if (IS_INT(args[0])) return fig_bool(1);
+    if (IS_DOUBLE(args[0])) return fig_bool(isfinite(AS_DOUBLE(args[0])));
     return fig_bool(0);
 }
 
@@ -663,33 +663,33 @@ static FigValue math_isFinite(FigValue *args, int argc,
 static FigValue math_isEven(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.isEven(x) expects an integer");
         return fig_null();
     }
-    return fig_bool((args[0].as.integer % 2) == 0);
+    return fig_bool((AS_INT(args[0]) % 2) == 0);
 }
 
 /* math.isOdd(x) → bool */
 static FigValue math_isOdd(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.isOdd(x) expects an integer");
         return fig_null();
     }
-    return fig_bool((args[0].as.integer % 2) != 0);
+    return fig_bool((AS_INT(args[0]) % 2) != 0);
 }
 
 /* math.isPrime(x) → bool */
 static FigValue math_isPrime(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.isPrime(x) expects an integer");
         return fig_null();
     }
-    fig_Integer n = args[0].as.integer;
+    fig_Integer n = AS_INT(args[0]);
     if (n < 2) return fig_bool(0);
     if (n < 4) return fig_bool(1);
     if (n % 2 == 0 || n % 3 == 0) return fig_bool(0);
@@ -720,11 +720,11 @@ static FigValue math_approxEqual(FigValue *args, int argc,
 static FigValue math_factorial(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.factorial(n) expects an integer");
         return fig_null();
     }
-    fig_Integer n = args[0].as.integer;
+    fig_Integer n = AS_INT(args[0]);
     if (n < 0) {
         fig_runtime_error(state, 0, "math.factorial: n must be >= 0");
         return fig_null();
@@ -738,11 +738,11 @@ static FigValue math_factorial(FigValue *args, int argc,
 static FigValue math_gcd(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.gcd(a, b) expects two integers");
         return fig_null();
     }
-    fig_Integer a = args[0].as.integer, b = args[1].as.integer;
+    fig_Integer a = AS_INT(args[0]), b = AS_INT(args[1]);
     if (a < 0) a = -a;
     if (b < 0) b = -b;
     while (b) { fig_Integer t = b; b = a % b; a = t; }
@@ -753,11 +753,11 @@ static FigValue math_gcd(FigValue *args, int argc,
 static FigValue math_lcm(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.lcm(a, b) expects two integers");
         return fig_null();
     }
-    fig_Integer a = args[0].as.integer, b = args[1].as.integer;
+    fig_Integer a = AS_INT(args[0]), b = AS_INT(args[1]);
     if (a == 0 || b == 0) return fig_int(0);
     fig_Integer aa = a < 0 ? -a : a;
     fig_Integer bb = b < 0 ? -b : b;
@@ -770,11 +770,11 @@ static FigValue math_lcm(FigValue *args, int argc,
 static FigValue math_fib(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.fib(n) expects an integer");
         return fig_null();
     }
-    fig_Integer n = args[0].as.integer;
+    fig_Integer n = AS_INT(args[0]);
     if (n < 0) {
         fig_runtime_error(state, 0, "math.fib: n must be >= 0");
         return fig_null();
@@ -794,11 +794,11 @@ static FigValue math_fib(FigValue *args, int argc,
 static FigValue math_comb(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.comb(n, k) expects two integers");
         return fig_null();
     }
-    fig_Integer n = args[0].as.integer, k = args[1].as.integer;
+    fig_Integer n = AS_INT(args[0]), k = AS_INT(args[1]);
     if (k < 0 || k > n) return fig_int(0);
     if (k == 0 || k == n) return fig_int(1);
     if (k > n - k) k = n - k;
@@ -813,11 +813,11 @@ static FigValue math_comb(FigValue *args, int argc,
 static FigValue math_perm(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.perm(n, k) expects two integers");
         return fig_null();
     }
-    fig_Integer n = args[0].as.integer, k = args[1].as.integer;
+    fig_Integer n = AS_INT(args[0]), k = AS_INT(args[1]);
     if (k < 0 || k > n) return fig_int(0);
     fig_Integer result = 1;
     for (fig_Integer i = 0; i < k; i++) result *= (n - i);
@@ -832,11 +832,11 @@ static FigValue math_perm(FigValue *args, int argc,
 static FigValue math_sum(FigValue *args, int argc,
                          struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.sum(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     int has_float = 0;
     fig_Integer isum = 0;
     double fsum = 0.0;
@@ -845,9 +845,9 @@ static FigValue math_sum(FigValue *args, int argc,
             fig_runtime_error(state, 0, "math.sum: all elements must be numbers");
             return fig_null();
         }
-        if (list->items[i].type == VAL_FLOAT) has_float = 1;
+        if (IS_DOUBLE(list->items[i])) has_float = 1;
         fsum += to_number(list->items[i]);
-        if (list->items[i].type == VAL_INT) isum += list->items[i].as.integer;
+        if (IS_INT(list->items[i])) isum += AS_INT(list->items[i]);
         else isum = (fig_Integer)fsum;
     }
     if (has_float) return fig_float(fsum);
@@ -858,11 +858,11 @@ static FigValue math_sum(FigValue *args, int argc,
 static FigValue math_product(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.product(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     int has_float = 0;
     fig_Integer iprod = 1;
     double fprod = 1.0;
@@ -871,9 +871,9 @@ static FigValue math_product(FigValue *args, int argc,
             fig_runtime_error(state, 0, "math.product: all elements must be numbers");
             return fig_null();
         }
-        if (list->items[i].type == VAL_FLOAT) has_float = 1;
+        if (IS_DOUBLE(list->items[i])) has_float = 1;
         fprod *= to_number(list->items[i]);
-        if (list->items[i].type == VAL_INT) iprod *= list->items[i].as.integer;
+        if (IS_INT(list->items[i])) iprod *= AS_INT(list->items[i]);
         else iprod = (fig_Integer)fprod;
     }
     if (has_float) return fig_float(fprod);
@@ -884,11 +884,11 @@ static FigValue math_product(FigValue *args, int argc,
 static FigValue math_mean(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.mean(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) {
         fig_runtime_error(state, 0, "math.mean: empty list");
         return fig_null();
@@ -916,11 +916,11 @@ static int cmp_double(const void *a, const void *b) {
 static FigValue math_median(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.median(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     int n = list->count;
     if (n == 0) {
         fig_runtime_error(state, 0, "math.median: empty list");
@@ -949,11 +949,11 @@ static FigValue math_median(FigValue *args, int argc,
 static FigValue math_mode(FigValue *args, int argc,
                           struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.mode(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) {
         fig_runtime_error(state, 0, "math.mode: empty list");
         return fig_null();
@@ -977,11 +977,11 @@ static FigValue math_mode(FigValue *args, int argc,
 static FigValue math_variance(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.variance(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     int n = list->count;
     if (n == 0) {
         fig_runtime_error(state, 0, "math.variance: empty list");
@@ -1008,11 +1008,11 @@ static FigValue math_variance(FigValue *args, int argc,
 static FigValue math_stddev(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.stddev(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     int n = list->count;
     if (n == 0) {
         fig_runtime_error(state, 0, "math.stddev: empty list");
@@ -1039,11 +1039,11 @@ static FigValue math_stddev(FigValue *args, int argc,
 static FigValue math_maxList(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.maxList(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) {
         fig_runtime_error(state, 0, "math.maxList: empty list");
         return fig_null();
@@ -1063,11 +1063,11 @@ static FigValue math_maxList(FigValue *args, int argc,
 static FigValue math_minList(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.minList(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) {
         fig_runtime_error(state, 0, "math.minList: empty list");
         return fig_null();
@@ -1099,12 +1099,12 @@ static FigValue math_random(FigValue *args, int argc,
 static FigValue math_randomInt(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.randomInt(min, max) expects two integers");
         return fig_null();
     }
     ensure_seeded();
-    fig_Integer lo = args[0].as.integer, hi = args[1].as.integer;
+    fig_Integer lo = AS_INT(args[0]), hi = AS_INT(args[1]);
     if (lo > hi) { fig_Integer t = lo; lo = hi; hi = t; }
     fig_Integer range = hi - lo + 1;
     return fig_int(lo + (fig_Integer)(rand() % (int)range));
@@ -1128,11 +1128,11 @@ static FigValue math_randomFloat(FigValue *args, int argc,
 static FigValue math_randomSeed(FigValue *args, int argc,
                                 struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.randomSeed(seed) expects an integer");
         return fig_null();
     }
-    srand((unsigned)args[0].as.integer);
+    srand((unsigned)AS_INT(args[0]));
     seeded = 1;
     return fig_null();
 }
@@ -1141,12 +1141,12 @@ static FigValue math_randomSeed(FigValue *args, int argc,
 static FigValue math_shuffle(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.shuffle(list) expects a list");
         return fig_null();
     }
     ensure_seeded();
-    FigList *src = args[0].as.list;
+    FigList *src = AS_LIST(args[0]);
     FigList *result = fig_list_new();
     for (int i = 0; i < src->count; i++) {
         fig_list_push(result, fig_value_copy(src->items[i]));
@@ -1164,11 +1164,11 @@ static FigValue math_shuffle(FigValue *args, int argc,
 static FigValue math_choice(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_LIST) {
+    if (argc < 1 || !IS_LIST(args[0])) {
         fig_runtime_error(state, 0, "math.choice(list) expects a list");
         return fig_null();
     }
-    FigList *list = args[0].as.list;
+    FigList *list = AS_LIST(args[0]);
     if (list->count == 0) {
         fig_runtime_error(state, 0, "math.choice: empty list");
         return fig_null();
@@ -1181,12 +1181,12 @@ static FigValue math_choice(FigValue *args, int argc,
 static FigValue math_sample(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_LIST || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_LIST(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.sample(list, n) expects a list and an integer");
         return fig_null();
     }
-    FigList *src = args[0].as.list;
-    int n = (int)args[1].as.integer;
+    FigList *src = AS_LIST(args[0]);
+    int n = (int)AS_INT(args[1]);
     if (n < 0 || n > src->count) {
         fig_runtime_error(state, 0, "math.sample: n out of range");
         return fig_null();
@@ -1215,11 +1215,11 @@ static FigValue math_sample(FigValue *args, int argc,
 static FigValue math_toBin(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.toBin(n) expects an integer");
         return fig_null();
     }
-    fig_Integer n = args[0].as.integer;
+    fig_Integer n = AS_INT(args[0]);
     if (n == 0) return fig_string("0");
     char buf[66];
     int pos = 65;
@@ -1237,12 +1237,12 @@ static FigValue math_toBin(FigValue *args, int argc,
 static FigValue math_toOct(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.toOct(n) expects an integer");
         return fig_null();
     }
     char buf[32];
-    fig_Integer n = args[0].as.integer;
+    fig_Integer n = AS_INT(args[0]);
     if (n < 0)
         snprintf(buf, sizeof(buf), "-%llo", (unsigned long long)(-n));
     else
@@ -1254,12 +1254,12 @@ static FigValue math_toOct(FigValue *args, int argc,
 static FigValue math_toHex(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.toHex(n) expects an integer");
         return fig_null();
     }
     char buf[32];
-    fig_Integer n = args[0].as.integer;
+    fig_Integer n = AS_INT(args[0]);
     if (n < 0)
         snprintf(buf, sizeof(buf), "-%llx", (unsigned long long)(-n));
     else
@@ -1271,11 +1271,11 @@ static FigValue math_toHex(FigValue *args, int argc,
 static FigValue math_fromBin(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "math.fromBin(str) expects a string");
         return fig_null();
     }
-    const char *s = args[0].as.string;
+    const char *s = AS_STRING(args[0]);
     fig_Integer result = 0;
     int neg = 0;
     if (*s == '-') { neg = 1; s++; }
@@ -1290,11 +1290,11 @@ static FigValue math_fromBin(FigValue *args, int argc,
 static FigValue math_fromOct(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "math.fromOct(str) expects a string");
         return fig_null();
     }
-    fig_Integer result = (fig_Integer)strtoll(args[0].as.string, NULL, 8);
+    fig_Integer result = (fig_Integer)strtoll(AS_STRING(args[0]), NULL, 8);
     return fig_int(result);
 }
 
@@ -1302,11 +1302,11 @@ static FigValue math_fromOct(FigValue *args, int argc,
 static FigValue math_fromHex(FigValue *args, int argc,
                              struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_STRING) {
+    if (argc < 1 || !IS_STRING(args[0])) {
         fig_runtime_error(state, 0, "math.fromHex(str) expects a string");
         return fig_null();
     }
-    fig_Integer result = (fig_Integer)strtoll(args[0].as.string, NULL, 16);
+    fig_Integer result = (fig_Integer)strtoll(AS_STRING(args[0]), NULL, 16);
     return fig_int(result);
 }
 
@@ -1318,77 +1318,77 @@ static FigValue math_fromHex(FigValue *args, int argc,
 static FigValue math_bitAnd(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.bitAnd(a, b) expects two integers");
         return fig_null();
     }
-    return fig_int(args[0].as.integer & args[1].as.integer);
+    return fig_int(AS_INT(args[0]) & AS_INT(args[1]));
 }
 
 /* math.bitOr(a, b) → int */
 static FigValue math_bitOr(FigValue *args, int argc,
                            struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.bitOr(a, b) expects two integers");
         return fig_null();
     }
-    return fig_int(args[0].as.integer | args[1].as.integer);
+    return fig_int(AS_INT(args[0]) | AS_INT(args[1]));
 }
 
 /* math.bitXor(a, b) → int */
 static FigValue math_bitXor(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.bitXor(a, b) expects two integers");
         return fig_null();
     }
-    return fig_int(args[0].as.integer ^ args[1].as.integer);
+    return fig_int(AS_INT(args[0]) ^ AS_INT(args[1]));
 }
 
 /* math.bitNot(a) → int */
 static FigValue math_bitNot(FigValue *args, int argc,
                             struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.bitNot(a) expects an integer");
         return fig_null();
     }
-    return fig_int(~args[0].as.integer);
+    return fig_int(~AS_INT(args[0]));
 }
 
 /* math.bitShiftL(a, n) → int */
 static FigValue math_bitShiftL(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.bitShiftL(a, n) expects two integers");
         return fig_null();
     }
-    return fig_int(args[0].as.integer << args[1].as.integer);
+    return fig_int(AS_INT(args[0]) << AS_INT(args[1]));
 }
 
 /* math.bitShiftR(a, n) → int */
 static FigValue math_bitShiftR(FigValue *args, int argc,
                                struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) {
+    if (argc < 2 || !IS_INT(args[0]) || !IS_INT(args[1])) {
         fig_runtime_error(state, 0, "math.bitShiftR(a, n) expects two integers");
         return fig_null();
     }
-    return fig_int(args[0].as.integer >> args[1].as.integer);
+    return fig_int(AS_INT(args[0]) >> AS_INT(args[1]));
 }
 
 /* math.popcount(n) → int */
 static FigValue math_popcount(FigValue *args, int argc,
                               struct FigState *state, void *udata) {
     (void)udata;
-    if (argc < 1 || args[0].type != VAL_INT) {
+    if (argc < 1 || !IS_INT(args[0])) {
         fig_runtime_error(state, 0, "math.popcount(n) expects an integer");
         return fig_null();
     }
-    unsigned long long v = (unsigned long long)args[0].as.integer;
+    unsigned long long v = (unsigned long long)AS_INT(args[0]);
     int count = 0;
     while (v) { count += (int)(v & 1); v >>= 1; }
     return fig_int(count);
@@ -1435,8 +1435,8 @@ static FigValue math_manhattan(FigValue *args, int argc,
     }
     double dx = fabs(to_number(args[2]) - to_number(args[0]));
     double dy = fabs(to_number(args[3]) - to_number(args[1]));
-    if (args[0].type == VAL_INT && args[1].type == VAL_INT &&
-        args[2].type == VAL_INT && args[3].type == VAL_INT) {
+    if (IS_INT(args[0]) && IS_INT(args[1]) &&
+        IS_INT(args[2]) && IS_INT(args[3])) {
         return fig_int((fig_Integer)(dx + dy));
     }
     return fig_float(dx + dy);

@@ -170,6 +170,7 @@ struct FigState;
 
 struct FigFunction {
     FigObjType obj_type;
+    int ref_count;              /* reference count for shared closures */
     char *name;                 /* NULL for anonymous */
     int param_count;
     int has_rest;               /* 1 = last param is ...rest */

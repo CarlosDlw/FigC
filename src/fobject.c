@@ -351,6 +351,10 @@ void fig_value_free(FigValue *v) {
     }
     if (IS_FUNCTION(*v)) {
         FigFunction *fn = AS_FUNCTION(*v);
+        if (--fn->ref_count > 0) {
+            *v = FIG_VAL_NULL;
+            return;
+        }
         if (fn->name) fig_free(fn->name);
         for (int i = 0; i < fn->capture_count; i++) {
             fig_free(fn->captures[i].name);
@@ -519,24 +523,8 @@ FigValue fig_value_copy(FigValue v) {
         return v;
     }
     if (IS_FUNCTION(v)) {
-        FigFunction *src = AS_FUNCTION(v);
-        FigFunction *dst = fig_alloc(sizeof(FigFunction));
-        dst->obj_type = OBJ_FUNCTION;
-        dst->name = src->name ? fig_strdup(src->name) : NULL;
-        dst->param_count = src->param_count;
-        dst->has_rest = src->has_rest;
-        dst->param_names = src->param_names;
-        dst->defaults = src->defaults;
-        dst->optional = src->optional;
-        dst->body = src->body;
-        dst->is_async = src->is_async;
-        dst->capture_count = src->capture_count;
-        dst->captures = fig_alloc(sizeof(*dst->captures) * (src->capture_count > 0 ? src->capture_count : 1));
-        for (int i = 0; i < src->capture_count; i++) {
-            dst->captures[i].name = fig_strdup(src->captures[i].name);
-            dst->captures[i].value = fig_value_copy(src->captures[i].value);
-        }
-        return fig_function(dst);
+        AS_FUNCTION(v)->ref_count++;
+        return v;
     }
     if (IS_STRUCT_DEF(v)) {
         return v;

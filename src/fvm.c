@@ -1114,21 +1114,7 @@ FigValue fig_eval(FigNode *node, FigState *state) {
             FigNode *child = node->as.await_expr.expr;
             if (child->type == NODE_BLOCK) {
                 /* spawn { block } — create anonymous async task */
-                FigFunction *fn = fig_alloc(sizeof(FigFunction));
-                fn->name = NULL;
-                fn->param_count = 0;
-                fn->param_names = NULL;
-                fn->defaults = NULL;
-                fn->optional = NULL;
-                fn->body = child;
-                fn->is_async = 1;
-                fn->capture_count = state->var_count;
-                fn->captures = fig_alloc(sizeof(*fn->captures) *
-                                         (state->var_count > 0 ? state->var_count : 1));
-                for (int i = 0; i < state->var_count; i++) {
-                    fn->captures[i].name = fig_strdup(state->vars[i].name);
-                    fn->captures[i].value = fig_value_copy(state->vars[i].value);
-                }
+                FigFunction *fn = fig_make_block_closure(child, state);
                 FigFuture *fut = fig_future_create();
                 fut->fn = fn;
                 fut->args = NULL;

@@ -12,11 +12,12 @@
 
 /* --- Node constructors --- */
 
-static FigNode *new_node(FigNodeType type, int line) {
+static FigNode *new_node(FigNodeType type, int line, int col) {
     FigNode *n = fig_alloc(sizeof(FigNode));
     memset(n, 0, sizeof(FigNode));
     n->type = type;
     n->line = line;
+    n->col = col;
     return n;
 }
 
@@ -192,7 +193,8 @@ static int parse_fn_params(FigParser *p, char ***out_params,
 
 static FigNode *parse_block(FigParser *p) {
     int line = p->previous.line;  /* line of '{' */
-    FigNode *n = new_node(NODE_BLOCK, line);
+    int col = p->previous.col;
+    FigNode *n = new_node(NODE_BLOCK, line, col);
     int capacity = 8;
     n->as.block.stmts = fig_alloc(sizeof(FigNode*) * capacity);
     n->as.block.count = 0;
@@ -228,6 +230,7 @@ static FigNode *parse_block(FigParser *p) {
 
 static FigNode *parse_if(FigParser *p) {
     int line = p->previous.line;  /* line of 'if' */
+    int col = p->previous.col;
     expect(p, TK_LPAREN, "expected '(' after 'if'");
     FigNode *condition = parse_expression(p);
     expect(p, TK_RPAREN, "expected ')' after if condition");
@@ -239,7 +242,7 @@ static FigNode *parse_if(FigParser *p) {
         fig_error_report(p->source, p->filename,
             p->current.line, p->current.col,
             "unexpected 'then' — use 'if (cond) { }'");
-        return new_node(NODE_NULL_LIT, line);
+        return new_node(NODE_NULL_LIT, line, col);
     }
     expect(p, TK_LBRACE, "expected '{' after if condition");
     FigNode *then_block = parse_block(p);
@@ -283,13 +286,13 @@ static FigNode *parse_if(FigParser *p) {
                 "use 'elif' instead of 'else if'");
             fig_free(elif_conds);
             fig_free(elif_blocks);
-            return new_node(NODE_NULL_LIT, line);
+            return new_node(NODE_NULL_LIT, line, col);
         }
         expect(p, TK_LBRACE, "expected '{' after 'else'");
         else_block = parse_block(p);
     }
 
-    FigNode *n = new_node(NODE_IF, line);
+    FigNode *n = new_node(NODE_IF, line, col);
     n->as.if_stmt.condition = condition;
     n->as.if_stmt.then_block = then_block;
     n->as.if_stmt.elif_conditions = elif_conds;
@@ -300,7 +303,7 @@ static FigNode *parse_if(FigParser *p) {
 }
 
 static FigNode *parse_primary(FigParser *p) {
-    if (p->panic_mode) return new_node(NODE_NULL_LIT, p->current.line);
+    if (p->panic_mode) return new_node(NODE_NULL_LIT, p->current.line, p->current.col);
 
     p->depth++;
     if (p->depth > FIG_MAX_DEPTH) {
@@ -311,11 +314,11 @@ static FigNode *parse_primary(FigParser *p) {
                          p->current.line, p->current.col,
                          "expression nesting too deep (limit %d)", FIG_MAX_DEPTH);
         p->depth--;
-        return new_node(NODE_NULL_LIT, p->current.line);
+        return new_node(NODE_NULL_LIT, p->current.line, p->current.col);
     }
 
     if (match(p, TK_INT)) {
-        FigNode *n = new_node(NODE_INT_LIT, p->previous.line);
+        FigNode *n = new_node(NODE_INT_LIT, p->previous.line, p->previous.col);
         char *txt = fig_token_text(&p->previous);
         errno = 0;
         if (strchr(txt, 'e') || strchr(txt, 'E')) {
@@ -336,7 +339,7 @@ static FigNode *parse_primary(FigParser *p) {
         return n;
     }
     if (match(p, TK_FLOAT)) {
-        FigNode *n = new_node(NODE_FLOAT_LIT, p->previous.line);
+        FigNode *n = new_node(NODE_FLOAT_LIT, p->previous.line, p->previous.col);
         char *txt = fig_token_text(&p->previous);
         errno = 0;
         n->as.float_val = strtod(txt, NULL);
@@ -353,13 +356,14 @@ static FigNode *parse_primary(FigParser *p) {
         return n;
     }
     if (match(p, TK_STRING)) {
-        FigNode *n = new_node(NODE_STRING_LIT, p->previous.line);
+        FigNode *n = new_node(NODE_STRING_LIT, p->previous.line, p->previous.col);
         n->as.string_val = fig_str_unescape(p->previous.start, p->previous.length);
         p->depth--;
         return n;
     }
     if (match(p, TK_FSTRING)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         const char *raw = p->previous.start;
         int raw_len = p->previous.length;
 
@@ -422,7 +426,7 @@ static FigNode *parse_primary(FigParser *p) {
                         i++;
                     }
                 }
-                FigNode *s = new_node(NODE_STRING_LIT, line);
+                FigNode *s = new_node(NODE_STRING_LIT, line, col);
                 s->as.string_val = fig_str_unescape(raw + start, i - start);
                 if (count >= capacity) {
                     capacity *= 2;
@@ -432,43 +436,44 @@ static FigNode *parse_primary(FigParser *p) {
             }
         }
 
-        FigNode *n = new_node(NODE_FSTRING, line);
+        FigNode *n = new_node(NODE_FSTRING, line, col);
         n->as.fstring.parts = parts;
         n->as.fstring.part_count = count;
         p->depth--;
         return n;
     }
     if (match(p, TK_TRUE)) {
-        FigNode *n = new_node(NODE_BOOL_LIT, p->previous.line);
+        FigNode *n = new_node(NODE_BOOL_LIT, p->previous.line, p->previous.col);
         n->as.bool_val = 1;
         p->depth--;
         return n;
     }
     if (match(p, TK_FALSE)) {
-        FigNode *n = new_node(NODE_BOOL_LIT, p->previous.line);
+        FigNode *n = new_node(NODE_BOOL_LIT, p->previous.line, p->previous.col);
         n->as.bool_val = 0;
         p->depth--;
         return n;
     }
     if (match(p, TK_NULL)) {
         p->depth--;
-        return new_node(NODE_NULL_LIT, p->previous.line);
+        return new_node(NODE_NULL_LIT, p->previous.line, p->previous.col);
     }
     if (match(p, TK_THIS)) {
-        FigNode *n = new_node(NODE_IDENT, p->previous.line);
+        FigNode *n = new_node(NODE_IDENT, p->previous.line, p->previous.col);
         n->as.name = fig_strdup("this");
         p->depth--;
         return n;
     }
     if (match(p, TK_FN)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         expect(p, TK_LPAREN, "expected '(' after 'fn'");
         char **params; FigNode **defaults; int *optional; int has_rest = 0;
         int param_count = parse_fn_params(p, &params, &defaults, &optional, &has_rest);
         skip_newlines(p);
         expect(p, TK_LBRACE, "expected '{' after function parameters");
         FigNode *body = parse_block(p);
-        FigNode *n = new_node(NODE_FN_EXPR, line);
+        FigNode *n = new_node(NODE_FN_EXPR, line, col);
         n->as.fn.name = NULL;
         n->as.fn.params = params;
         n->as.fn.defaults = defaults;
@@ -482,11 +487,12 @@ static FigNode *parse_primary(FigParser *p) {
     if (match(p, TK_IDENT)) {
         char *name = fig_token_text(&p->previous);
         int line = p->previous.line;
+        int col = p->previous.col;
 
         /* Check for function call: ident( */
         if (check(p, TK_LPAREN)) {
             parser_advance(p);  /* consume ( */
-            FigNode *n = new_node(NODE_CALL, line);
+            FigNode *n = new_node(NODE_CALL, line, col);
             n->as.call.name = name;
             n->as.call.args = NULL;
             n->as.call.arg_count = 0;
@@ -521,7 +527,8 @@ static FigNode *parse_primary(FigParser *p) {
                     }
                     if (match(p, TK_DOTDOTDOT)) {
                         int sline = p->previous.line;
-                        FigNode *sp = new_node(NODE_SPREAD, sline);
+                        int scol = p->previous.col;
+                        FigNode *sp = new_node(NODE_SPREAD, sline, scol);
                         sp->as.spread.operand = parse_expression(p);
                         n->as.call.args[n->as.call.arg_count++] = sp;
                     } else {
@@ -534,7 +541,7 @@ static FigNode *parse_primary(FigParser *p) {
             return n;
         }
 
-        FigNode *n = new_node(NODE_IDENT, line);
+        FigNode *n = new_node(NODE_IDENT, line, col);
         n->as.name = name;
         p->depth--;
         return n;
@@ -547,12 +554,13 @@ static FigNode *parse_primary(FigParser *p) {
     }
     if (match(p, TK_LBRACKET)) {
         int line = p->previous.line;
+        int col = p->previous.col;
 
         skip_newlines(p);
 
         /* Empty list [] */
         if (check(p, TK_RBRACKET)) {
-            FigNode *n = new_node(NODE_LIST_LIT, line);
+            FigNode *n = new_node(NODE_LIST_LIT, line, col);
             n->as.list.elements = fig_alloc(sizeof(FigNode*) * 4);
             n->as.list.count = 0;
             parser_advance(p);
@@ -564,7 +572,8 @@ static FigNode *parse_primary(FigParser *p) {
         FigNode *first = NULL;
         if (match(p, TK_DOTDOTDOT)) {
             int sline = p->previous.line;
-            FigNode *sp = new_node(NODE_SPREAD, sline);
+            int scol = p->previous.col;
+            FigNode *sp = new_node(NODE_SPREAD, sline, scol);
             sp->as.spread.operand = parse_expression(p);
             first = sp;
         } else {
@@ -577,7 +586,7 @@ static FigNode *parse_primary(FigParser *p) {
         if (check(p, TK_PIPE)) {
             parser_advance(p);
             skip_newlines(p);
-            FigNode *comp = new_node(NODE_LIST_COMP, line);
+            FigNode *comp = new_node(NODE_LIST_COMP, line, col);
             comp->as.list_comp.expr = first;
 
             /* var name */
@@ -605,7 +614,7 @@ static FigNode *parse_primary(FigParser *p) {
         }
 
         /* Normal list literal — continue parsing remaining elements */
-        FigNode *n = new_node(NODE_LIST_LIT, line);
+        FigNode *n = new_node(NODE_LIST_LIT, line, col);
         int capacity = 4;
         n->as.list.elements = fig_alloc(sizeof(FigNode*) * capacity);
         n->as.list.count = 0;
@@ -638,7 +647,8 @@ static FigNode *parse_primary(FigParser *p) {
             }
             if (match(p, TK_DOTDOTDOT)) {
                 int sline = p->previous.line;
-                FigNode *sp = new_node(NODE_SPREAD, sline);
+                int scol = p->previous.col;
+                FigNode *sp = new_node(NODE_SPREAD, sline, scol);
                 sp->as.spread.operand = parse_expression(p);
                 n->as.list.elements[n->as.list.count++] = sp;
             } else {
@@ -653,7 +663,8 @@ static FigNode *parse_primary(FigParser *p) {
     }
     if (match(p, TK_LBRACE)) {
         int line = p->previous.line;
-        FigNode *n = new_node(NODE_OBJECT_LIT, line);
+        int col = p->previous.col;
+        FigNode *n = new_node(NODE_OBJECT_LIT, line, col);
         int capacity = 4;
         n->as.object.keys = fig_alloc(sizeof(char*) * capacity);
         n->as.object.values = fig_alloc(sizeof(FigNode*) * capacity);
@@ -681,7 +692,8 @@ static FigNode *parse_primary(FigParser *p) {
                 /* Spread: ...expr */
                 if (match(p, TK_DOTDOTDOT)) {
                     int sline = p->previous.line;
-                    FigNode *sp = new_node(NODE_SPREAD, sline);
+                    int scol = p->previous.col;
+                    FigNode *sp = new_node(NODE_SPREAD, sline, scol);
                     sp->as.spread.operand = parse_expression(p);
                     if (n->as.object.count >= capacity) {
                         capacity *= 2;
@@ -737,7 +749,7 @@ static FigNode *parse_primary(FigParser *p) {
     fig_error_report(p->source, p->filename,
                      p->current.line, p->current.col, "unexpected token");
     p->depth--;
-    return new_node(NODE_NULL_LIT, p->current.line);
+    return new_node(NODE_NULL_LIT, p->current.line, p->current.col);
 }
 
 static FigNode *parse_postfix(FigParser *p) {
@@ -745,6 +757,7 @@ static FigNode *parse_postfix(FigParser *p) {
     while (check(p, TK_LBRACKET) || check(p, TK_DOT)) {
         if (match(p, TK_LBRACKET)) {
             int line = p->previous.line;
+            int col = p->previous.col;
             /* Detect slice: [start:stop:step] */
             if (check(p, TK_COLON)) {
                 /* [:...] — start is NULL */
@@ -760,7 +773,7 @@ static FigNode *parse_postfix(FigParser *p) {
                     }
                 }
                 expect(p, TK_RBRACKET, "expected ']' after slice");
-                FigNode *n = new_node(NODE_SLICE, line);
+                FigNode *n = new_node(NODE_SLICE, line, col);
                 n->as.slice.object = node;
                 n->as.slice.start = NULL;
                 n->as.slice.stop = stop;
@@ -782,7 +795,7 @@ static FigNode *parse_postfix(FigParser *p) {
                         }
                     }
                     expect(p, TK_RBRACKET, "expected ']' after slice");
-                    FigNode *n = new_node(NODE_SLICE, line);
+                    FigNode *n = new_node(NODE_SLICE, line, col);
                     n->as.slice.object = node;
                     n->as.slice.start = first;
                     n->as.slice.stop = stop;
@@ -791,7 +804,7 @@ static FigNode *parse_postfix(FigParser *p) {
                 } else {
                     /* Normal index: [expr] */
                     expect(p, TK_RBRACKET, "expected ']' after index");
-                    FigNode *n = new_node(NODE_INDEX, line);
+                    FigNode *n = new_node(NODE_INDEX, line, col);
                     n->as.index.object = node;
                     n->as.index.index = first;
                     node = n;
@@ -799,12 +812,13 @@ static FigNode *parse_postfix(FigParser *p) {
             }
         } else if (match(p, TK_DOT)) {
             int line = p->previous.line;
+            int col = p->previous.col;
             expect(p, TK_IDENT, "expected property name after '.'");
             char *prop_name = fig_token_text(&p->previous);
             if (check(p, TK_LPAREN)) {
                 /* Method call: expr.name(args...) */
                 parser_advance(p);  /* consume ( */
-                FigNode *n = new_node(NODE_METHOD_CALL, line);
+                FigNode *n = new_node(NODE_METHOD_CALL, line, col);
                 n->as.method_call.object = node;
                 n->as.method_call.name = prop_name;
                 int capacity = 4;
@@ -828,7 +842,8 @@ static FigNode *parse_postfix(FigParser *p) {
                         }
                         if (match(p, TK_DOTDOTDOT)) {
                             int sline = p->previous.line;
-                            FigNode *sp = new_node(NODE_SPREAD, sline);
+                            int scol = p->previous.col;
+                            FigNode *sp = new_node(NODE_SPREAD, sline, scol);
                             sp->as.spread.operand = parse_expression(p);
                             n->as.method_call.args[n->as.method_call.arg_count++] = sp;
                         } else {
@@ -840,7 +855,7 @@ static FigNode *parse_postfix(FigParser *p) {
                 expect(p, TK_RPAREN, "expected ')' after method arguments");
                 node = n;
             } else {
-                FigNode *n = new_node(NODE_DOT_ACCESS, line);
+                FigNode *n = new_node(NODE_DOT_ACCESS, line, col);
                 n->as.dot.object = node;
                 n->as.dot.name = prop_name;
                 node = n;
@@ -852,7 +867,8 @@ static FigNode *parse_postfix(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = p->previous.line;
-        FigNode *n = new_node(NODE_INCDEC, line);
+        int col = p->previous.col;
+        FigNode *n = new_node(NODE_INCDEC, line, col);
         n->as.incdec.target = node;
         n->as.incdec.op = op;
         return n;
@@ -863,13 +879,15 @@ static FigNode *parse_postfix(FigParser *p) {
 static FigNode *parse_unary(FigParser *p) {
     if (match(p, TK_AWAIT)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *expr = parse_unary(p);
-        FigNode *n = new_node(NODE_AWAIT, line);
+        FigNode *n = new_node(NODE_AWAIT, line, col);
         n->as.await_expr.expr = expr;
         return n;
     }
     if (match(p, TK_SPAWN)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *expr;
         if (check(p, TK_LBRACE)) {
             /* spawn { block } — anonymous async block */
@@ -878,15 +896,16 @@ static FigNode *parse_unary(FigParser *p) {
         } else {
             expr = parse_unary(p);
         }
-        FigNode *n = new_node(NODE_SPAWN, line);
+        FigNode *n = new_node(NODE_SPAWN, line, col);
         n->as.await_expr.expr = expr;
         return n;
     }
     if (match(p, TK_MINUS) || match(p, TK_PLUS) || match(p, TK_NOT)) {
         FigTokenType op = p->previous.type;
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *operand = parse_unary(p);
-        FigNode *n = new_node(NODE_UNARY, line);
+        FigNode *n = new_node(NODE_UNARY, line, col);
         n->as.unary.op = op;
         n->as.unary.operand = operand;
         return n;
@@ -895,8 +914,9 @@ static FigNode *parse_unary(FigParser *p) {
     if (match(p, TK_PLUSPLUS) || match(p, TK_MINUSMINUS)) {
         FigTokenType op = p->previous.type;
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *target = parse_postfix(p);
-        FigNode *n = new_node(NODE_INCDEC, line);
+        FigNode *n = new_node(NODE_INCDEC, line, col);
         n->as.incdec.target = target;
         n->as.incdec.op = op;
         return n;
@@ -910,8 +930,9 @@ static FigNode *parse_factor(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *right = parse_unary(p);
-        FigNode *n = new_node(NODE_BINARY, line);
+        FigNode *n = new_node(NODE_BINARY, line, col);
         n->as.binary.left = left;
         n->as.binary.right = right;
         n->as.binary.op = op;
@@ -926,8 +947,9 @@ static FigNode *parse_term(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *right = parse_factor(p);
-        FigNode *n = new_node(NODE_BINARY, line);
+        FigNode *n = new_node(NODE_BINARY, line, col);
         n->as.binary.left = left;
         n->as.binary.right = right;
         n->as.binary.op = op;
@@ -944,8 +966,9 @@ static FigNode *parse_comparison(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *right = parse_term(p);
-        FigNode *n = new_node(NODE_BINARY, line);
+        FigNode *n = new_node(NODE_BINARY, line, col);
         n->as.binary.left = left;
         n->as.binary.right = right;
         n->as.binary.op = op;
@@ -960,8 +983,9 @@ static FigNode *parse_logical_and(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *right = parse_comparison(p);
-        FigNode *n = new_node(NODE_BINARY, line);
+        FigNode *n = new_node(NODE_BINARY, line, col);
         n->as.binary.left = left;
         n->as.binary.right = right;
         n->as.binary.op = op;
@@ -976,8 +1000,9 @@ static FigNode *parse_logical_or(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = p->previous.line;
+        int col = p->previous.col;
         FigNode *right = parse_logical_and(p);
-        FigNode *n = new_node(NODE_BINARY, line);
+        FigNode *n = new_node(NODE_BINARY, line, col);
         n->as.binary.left = left;
         n->as.binary.right = right;
         n->as.binary.op = op;
@@ -995,11 +1020,12 @@ static FigNode *parse_logical_or(FigParser *p) {
 */
 static FigNode *parse_try(FigParser *p) {
     int line = p->previous.line;  /* line of 'try' */
+    int col = p->previous.col;
 
     /* try? — fast try (silent suppression) */
     if (match(p, TK_QUESTION)) {
         FigNode *body = parse_logical_or(p);
-        FigNode *n = new_node(NODE_TRY_ONERROR, line);
+        FigNode *n = new_node(NODE_TRY_ONERROR, line, col);
         n->as.try_stmt.body = body;
         n->as.try_stmt.handler = NULL;
         n->as.try_stmt.error_var = NULL;
@@ -1032,7 +1058,7 @@ static FigNode *parse_try(FigParser *p) {
     expect(p, TK_LBRACE, "expected '{' after onerror");
     FigNode *handler = parse_block(p);
 
-    FigNode *n = new_node(NODE_TRY_ONERROR, line);
+    FigNode *n = new_node(NODE_TRY_ONERROR, line, col);
     n->as.try_stmt.body = body;
     n->as.try_stmt.handler = handler;
     n->as.try_stmt.error_var = error_var;
@@ -1056,8 +1082,9 @@ static FigNode *parse_expression(FigParser *p) {
     while (check(p, TK_QUESTION_QUESTION)) {
         parser_advance(p);
         int qline = p->previous.line;
+        int qcol = p->previous.col;
         FigNode *right = parse_logical_or(p);
-        FigNode *c = new_node(NODE_COALESCE, qline);
+        FigNode *c = new_node(NODE_COALESCE, qline, qcol);
         c->as.coalesce.left = node;
         c->as.coalesce.right = right;
         node = c;
@@ -1065,10 +1092,11 @@ static FigNode *parse_expression(FigParser *p) {
     if (check(p, TK_QUESTION)) {
         parser_advance(p);  /* consume '?' */
         int qline = p->previous.line;
+        int qcol = p->previous.col;
         FigNode *then_expr = parse_expression(p);  /* right-associative */
         expect(p, TK_COLON, "expected ':' in ternary expression");
         FigNode *else_expr = parse_expression(p);   /* right-associative */
-        FigNode *n = new_node(NODE_TERNARY, qline);
+        FigNode *n = new_node(NODE_TERNARY, qline, qcol);
         n->as.ternary.condition = node;
         n->as.ternary.then_expr = then_expr;
         n->as.ternary.else_expr = else_expr;
@@ -1084,6 +1112,7 @@ static FigNode *parse_destr_pattern(FigParser *p);
 
 static FigNode *parse_destr_list(FigParser *p) {
     int line = p->previous.line;  /* line of '[' */
+    int col = p->previous.col;
     FigNode **elements = NULL;
     int count = 0;
     int cap = 0;
@@ -1108,7 +1137,7 @@ static FigNode *parse_destr_list(FigParser *p) {
     }
     expect(p, TK_RBRACKET, "expected ']' after list pattern");
 
-    FigNode *n = new_node(NODE_DESTR_LIST, line);
+    FigNode *n = new_node(NODE_DESTR_LIST, line, col);
     n->as.destr_list.elements = elements;
     n->as.destr_list.count = count;
     n->as.destr_list.rest_name = rest_name;
@@ -1117,6 +1146,7 @@ static FigNode *parse_destr_list(FigParser *p) {
 
 static FigNode *parse_destr_obj(FigParser *p) {
     int line = p->previous.line;  /* line of '{' */
+    int col = p->previous.col;
     char **keys = NULL;
     FigNode **patterns = NULL;
     int count = 0;
@@ -1139,7 +1169,7 @@ static FigNode *parse_destr_obj(FigParser *p) {
             pat = parse_destr_pattern(p);
         } else {
             /* shorthand: {name} => key="name", pattern=NODE_IDENT("name") */
-            pat = new_node(NODE_IDENT, p->previous.line);
+            pat = new_node(NODE_IDENT, p->previous.line, p->previous.col);
             pat->as.name = fig_strdup(key);
         }
 
@@ -1158,7 +1188,7 @@ static FigNode *parse_destr_obj(FigParser *p) {
     }
     expect(p, TK_RBRACE, "expected '}' after object pattern");
 
-    FigNode *n = new_node(NODE_DESTR_OBJ, line);
+    FigNode *n = new_node(NODE_DESTR_OBJ, line, col);
     n->as.destr_obj.keys = keys;
     n->as.destr_obj.patterns = patterns;
     n->as.destr_obj.count = count;
@@ -1174,20 +1204,21 @@ static FigNode *parse_destr_pattern(FigParser *p) {
         return parse_destr_obj(p);
     }
     expect(p, TK_IDENT, "expected identifier, '[' or '{' in pattern");
-    FigNode *n = new_node(NODE_IDENT, p->previous.line);
+    FigNode *n = new_node(NODE_IDENT, p->previous.line, p->previous.col);
     n->as.name = fig_token_text(&p->previous);
     return n;
 }
 
 static FigNode *parse_let(FigParser *p) {
     int line = p->previous.line;  /* line of 'let' */
+    int col = p->previous.col;
 
     /* Destructuring: let [a, b] = expr  or  let {x, y} = expr */
     if (check(p, TK_LBRACKET) || check(p, TK_LBRACE)) {
         FigNode *pattern = parse_destr_pattern(p);
         expect(p, TK_EQ, "expected '=' after destructuring pattern");
         FigNode *init = parse_expression(p);
-        FigNode *n = new_node(NODE_LET_DESTRUCTURE, line);
+        FigNode *n = new_node(NODE_LET_DESTRUCTURE, line, col);
         n->as.destr_let.pattern = pattern;
         n->as.destr_let.init = init;
         return n;
@@ -1199,14 +1230,16 @@ static FigNode *parse_let(FigParser *p) {
 
     expect(p, TK_IDENT, "expected variable name after 'let'");
     char *name = fig_token_text(&p->previous);
+    int name_col = p->previous.col;
 
     FigNode *init = NULL;
     if (match(p, TK_EQ)) {
         init = parse_expression(p);
     }
 
-    FigNode *n = new_node(NODE_LET, line);
+    FigNode *n = new_node(NODE_LET, line, col);
     n->as.let.name = name;
+    n->as.let.name_col = name_col;
     n->as.let.init = init;
     n->as.let.docstring = doc;
     return n;
@@ -1214,6 +1247,7 @@ static FigNode *parse_let(FigParser *p) {
 
 static FigNode *parse_for(FigParser *p) {
     int line = p->previous.line;  /* line of 'for' */
+    int col = p->previous.col;
 
     /* for-in: for ident in expr { body } */
     /* for-in: for ident1, ident2 in expr { body } */
@@ -1228,7 +1262,7 @@ static FigNode *parse_for(FigParser *p) {
                 fig_error_report(p->source, p->filename,
                                  p->current.line, p->current.col,
                                  "expected identifier after ','");
-                return new_node(NODE_NULL_LIT, line);
+                return new_node(NODE_NULL_LIT, line, col);
             }
             var_name2 = fig_token_text(&p->current);
             parser_advance(p);  /* consume second ident */
@@ -1240,7 +1274,7 @@ static FigNode *parse_for(FigParser *p) {
             skip_newlines(p);
             expect(p, TK_LBRACE, "expected '{' after for-in expression");
             FigNode *body = parse_block(p);
-            FigNode *n = new_node(NODE_FOR_IN, line);
+            FigNode *n = new_node(NODE_FOR_IN, line, col);
             n->as.for_in_stmt.var_name = var_name;
             n->as.for_in_stmt.var_name2 = var_name2;
             n->as.for_in_stmt.iterable = iterable;
@@ -1255,7 +1289,7 @@ static FigNode *parse_for(FigParser *p) {
         fig_error_report(p->source, p->filename,
                          p->current.line, p->current.col,
                          "expected 'in' or '(' after 'for'");
-        return new_node(NODE_NULL_LIT, line);
+        return new_node(NODE_NULL_LIT, line, col);
     }
 
     expect(p, TK_LPAREN, "expected '(' after 'for'");
@@ -1283,7 +1317,7 @@ static FigNode *parse_for(FigParser *p) {
                 line, 0,
                 "for-in loops don't use parentheses: "
                 "'for x in expr { }'");
-            return new_node(NODE_NULL_LIT, line);
+            return new_node(NODE_NULL_LIT, line, col);
         }
         /* Restore state — it's a classic for */
         p->current = saved;
@@ -1317,7 +1351,7 @@ static FigNode *parse_for(FigParser *p) {
     expect(p, TK_LBRACE, "expected '{' after for header");
     FigNode *body = parse_block(p);
 
-    FigNode *n = new_node(NODE_FOR, line);
+    FigNode *n = new_node(NODE_FOR, line, col);
     n->as.for_stmt.init = init;
     n->as.for_stmt.condition = condition;
     n->as.for_stmt.update = update;
@@ -1328,6 +1362,7 @@ static FigNode *parse_for(FigParser *p) {
 /* ---- match expression/statement ---- */
 static FigNode *parse_match(FigParser *p) {
     int line = p->previous.line;
+    int col = p->previous.col;
     FigNode *subject = parse_expression(p);
     skip_newlines(p);
     expect(p, TK_LBRACE, "expected '{' after match expression");
@@ -1367,7 +1402,7 @@ static FigNode *parse_match(FigParser *p) {
                 p->current.line, p->current.col,
                 "match uses 'pattern => body', not 'case'");
             fig_free(arms);
-            return new_node(NODE_NULL_LIT, line);
+            return new_node(NODE_NULL_LIT, line, col);
         }
 
         /* Check for wildcard _ */
@@ -1416,7 +1451,7 @@ static FigNode *parse_match(FigParser *p) {
     }
     expect(p, TK_RBRACE, "expected '}' after match body");
 
-    FigNode *n = new_node(NODE_MATCH, line);
+    FigNode *n = new_node(NODE_MATCH, line, col);
     n->as.match_stmt.subject = subject;
     n->as.match_stmt.arm_count = arm_count;
     n->as.match_stmt.arms = fig_alloc(sizeof(*n->as.match_stmt.arms) * arm_count);
@@ -1432,6 +1467,7 @@ static FigNode *parse_match(FigParser *p) {
 
 static FigNode *parse_struct(FigParser *p) {
     int line = p->previous.line;
+    int col = p->previous.col;
     expect(p, TK_IDENT, "expected struct name after 'struct'");
     char *name = fig_token_text(&p->previous);
     skip_newlines(p);
@@ -1449,6 +1485,7 @@ static FigNode *parse_struct(FigParser *p) {
         if (match(p, TK_FN)) {
             /* Method: fn name(params) { body } */
             int mline = p->previous.line;
+            int mcol = p->previous.col;
             char *doc = p->pending_doc;
             p->pending_doc = NULL;
             p->pending_doc_len = 0;
@@ -1460,7 +1497,7 @@ static FigNode *parse_struct(FigParser *p) {
             skip_newlines(p);
             expect(p, TK_LBRACE, "expected '{' after method parameters");
             FigNode *body = parse_block(p);
-            FigNode *fn = new_node(NODE_FN_DECL, mline);
+            FigNode *fn = new_node(NODE_FN_DECL, mline, mcol);
             fn->as.fn.name = mname;
             fn->as.fn.params = params;
             fn->as.fn.defaults = defaults;
@@ -1500,7 +1537,7 @@ static FigNode *parse_struct(FigParser *p) {
     }
     expect(p, TK_RBRACE, "expected '}' after struct body");
 
-    FigNode *n = new_node(NODE_STRUCT_DECL, line);
+    FigNode *n = new_node(NODE_STRUCT_DECL, line, col);
     n->as.struct_decl.name = name;
     n->as.struct_decl.field_count = field_count;
     n->as.struct_decl.field_names = field_names;
@@ -1512,6 +1549,7 @@ static FigNode *parse_struct(FigParser *p) {
 
 static FigNode *parse_enum(FigParser *p) {
     int line = p->previous.line;
+    int col = p->previous.col;
     expect(p, TK_IDENT, "expected enum name after 'enum'");
     char *name = fig_token_text(&p->previous);
     skip_newlines(p);
@@ -1547,7 +1585,7 @@ static FigNode *parse_enum(FigParser *p) {
     }
     expect(p, TK_RBRACE, "expected '}' after enum body");
 
-    FigNode *n = new_node(NODE_ENUM_DECL, line);
+    FigNode *n = new_node(NODE_ENUM_DECL, line, col);
     n->as.enum_decl.name = name;
     n->as.enum_decl.variant_count = count;
     n->as.enum_decl.variant_names = names;
@@ -1557,6 +1595,7 @@ static FigNode *parse_enum(FigParser *p) {
 
 static FigNode *parse_use(FigParser *p) {
     int line = p->previous.line;
+    int col = p->previous.col;
 
     if (match(p, TK_STRING)) {
         char *raw_path = fig_token_text(&p->previous);
@@ -1572,7 +1611,7 @@ static FigNode *parse_use(FigParser *p) {
             if (slash) base = slash + 1;
             char *name = fig_strdup(base);
 
-            FigNode *n = new_node(NODE_USE, line);
+            FigNode *n = new_node(NODE_USE, line, col);
             n->as.use_stmt.name = name;
             n->as.use_stmt.path = raw_path;
             n->as.use_stmt.is_file = 1;
@@ -1587,7 +1626,7 @@ static FigNode *parse_use(FigParser *p) {
             fig_error_report(p->source, p->filename, line, 0,
                 "third-party import must be \"author/package\"");
             fig_free(raw_path);
-            return new_node(NODE_USE, line);
+            return new_node(NODE_USE, line, col);
         }
 
         /* name = part after '/', with '-' → '_' */
@@ -1596,7 +1635,7 @@ static FigNode *parse_use(FigParser *p) {
             if (*c == '-') *c = '_';
         }
 
-        FigNode *n = new_node(NODE_USE, line);
+        FigNode *n = new_node(NODE_USE, line, col);
         n->as.use_stmt.name = name;
         n->as.use_stmt.path = raw_path;
         n->as.use_stmt.is_file = 0;
@@ -1607,7 +1646,7 @@ static FigNode *parse_use(FigParser *p) {
     /* Builtin module: use ident */
     expect(p, TK_IDENT, "expected module name or file path after 'use'");
     char *name = fig_token_text(&p->previous);
-    FigNode *n = new_node(NODE_USE, line);
+    FigNode *n = new_node(NODE_USE, line, col);
     n->as.use_stmt.name = name;
     n->as.use_stmt.path = NULL;
     n->as.use_stmt.is_file = 0;
@@ -1633,15 +1672,17 @@ static FigNode *parse_statement(FigParser *p) {
     }
     if (match(p, TK_THROW)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         expect(p, TK_LPAREN, "expected '(' after 'throw'");
         FigNode *expr = parse_expression(p);
         expect(p, TK_RPAREN, "expected ')' after throw expression");
-        FigNode *n = new_node(NODE_THROW, line);
+        FigNode *n = new_node(NODE_THROW, line, col);
         n->as.throw_stmt.expr = expr;
         return n;
     }
     if (match(p, TK_FN)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         /* Steal pending docstring before nested skip_newlines resets it */
         char *doc = p->pending_doc;
         p->pending_doc = NULL;
@@ -1656,7 +1697,7 @@ static FigNode *parse_statement(FigParser *p) {
             skip_newlines(p);
             expect(p, TK_LBRACE, "expected '{' after function parameters");
             FigNode *body = parse_block(p);
-            FigNode *n = new_node(NODE_FN_DECL, line);
+            FigNode *n = new_node(NODE_FN_DECL, line, col);
             n->as.fn.name = name;
             n->as.fn.params = params;
             n->as.fn.defaults = defaults;
@@ -1675,7 +1716,7 @@ static FigNode *parse_statement(FigParser *p) {
         skip_newlines(p);
         expect(p, TK_LBRACE, "expected '{' after function parameters");
         FigNode *body = parse_block(p);
-        FigNode *n = new_node(NODE_FN_EXPR, line);
+        FigNode *n = new_node(NODE_FN_EXPR, line, col);
         n->as.fn.name = NULL;
         n->as.fn.params = params;
         n->as.fn.defaults = defaults;
@@ -1688,7 +1729,8 @@ static FigNode *parse_statement(FigParser *p) {
     }
     if (match(p, TK_RETURN)) {
         int line = p->previous.line;
-        FigNode *n = new_node(NODE_RETURN, line);
+        int col = p->previous.col;
+        FigNode *n = new_node(NODE_RETURN, line, col);
         /* Return value is optional — check if there's an expression on same line */
         if (check(p, TK_NEWLINE) || check(p, TK_EOF) || check(p, TK_RBRACE)) {
             n->as.return_stmt.value = NULL;
@@ -1708,19 +1750,21 @@ static FigNode *parse_statement(FigParser *p) {
     }
     if (match(p, TK_WHILE)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         expect(p, TK_LPAREN, "expected '(' after 'while'");
         FigNode *cond = parse_expression(p);
         expect(p, TK_RPAREN, "expected ')' after while condition");
         skip_newlines(p);
         expect(p, TK_LBRACE, "expected '{' after while condition");
         FigNode *body = parse_block(p);
-        FigNode *n = new_node(NODE_WHILE, line);
+        FigNode *n = new_node(NODE_WHILE, line, col);
         n->as.while_stmt.condition = cond;
         n->as.while_stmt.body = body;
         return n;
     }
     if (match(p, TK_DO)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         skip_newlines(p);
         expect(p, TK_LBRACE, "expected '{' after 'do'");
         FigNode *body = parse_block(p);
@@ -1729,13 +1773,14 @@ static FigNode *parse_statement(FigParser *p) {
         expect(p, TK_LPAREN, "expected '(' after 'while'");
         FigNode *cond = parse_expression(p);
         expect(p, TK_RPAREN, "expected ')' after while condition");
-        FigNode *n = new_node(NODE_DO_WHILE, line);
+        FigNode *n = new_node(NODE_DO_WHILE, line, col);
         n->as.while_stmt.condition = cond;
         n->as.while_stmt.body = body;
         return n;
     }
     if (match(p, TK_ASYNC)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         char *doc = p->pending_doc;
         p->pending_doc = NULL;
         p->pending_doc_len = 0;
@@ -1748,7 +1793,7 @@ static FigNode *parse_statement(FigParser *p) {
         skip_newlines(p);
         expect(p, TK_LBRACE, "expected '{' after function parameters");
         FigNode *body = parse_block(p);
-        FigNode *n = new_node(NODE_ASYNC_FN, line);
+        FigNode *n = new_node(NODE_ASYNC_FN, line, col);
         n->as.fn.name = name;
         n->as.fn.params = params;
         n->as.fn.defaults = defaults;
@@ -1761,6 +1806,7 @@ static FigNode *parse_statement(FigParser *p) {
     }
     if (match(p, TK_SELECT)) {
         int line = p->previous.line;
+        int col = p->previous.col;
         skip_newlines(p);
         expect(p, TK_LBRACE, "expected '{' after 'select'");
         skip_newlines(p);
@@ -1788,7 +1834,7 @@ static FigNode *parse_statement(FigParser *p) {
             skip_newlines(p);
         }
         expect(p, TK_RBRACE, "expected '}' to close select");
-        FigNode *n = new_node(NODE_SELECT, line);
+        FigNode *n = new_node(NODE_SELECT, line, col);
         n->as.select_stmt.branch_count = count;
         n->as.select_stmt.branches = fig_alloc(sizeof(*n->as.select_stmt.branches) * count);
         for (int i = 0; i < count; i++) {
@@ -1800,10 +1846,10 @@ static FigNode *parse_statement(FigParser *p) {
         return n;
     }
     if (match(p, TK_BREAK)) {
-        return new_node(NODE_BREAK, p->previous.line);
+        return new_node(NODE_BREAK, p->previous.line, p->previous.col);
     }
     if (match(p, TK_CONTINUE)) {
-        return new_node(NODE_CONTINUE, p->previous.line);
+        return new_node(NODE_CONTINUE, p->previous.line, p->previous.col);
     }
 
     /* 17.1: detect foreign keywords and suggest FigC equivalents */
@@ -1827,7 +1873,7 @@ static FigNode *parse_statement(FigParser *p) {
                     "unknown keyword '%s', did you mean '%s'?",
                     kw_map[i].foreign, kw_map[i].figc);
                 parser_advance(p);
-                return new_node(NODE_NULL_LIT, p->previous.line);
+                return new_node(NODE_NULL_LIT, p->previous.line, p->previous.col);
             }
         }
         /* 17.2.3: detect 'new Struct()' */
@@ -1838,7 +1884,7 @@ static FigNode *parse_statement(FigParser *p) {
                 "FigC doesn't use 'new' — call struct directly: "
                 "Struct()");
             parser_advance(p);
-            return new_node(NODE_NULL_LIT, p->previous.line);
+            return new_node(NODE_NULL_LIT, p->previous.line, p->previous.col);
         }
     }
 
@@ -1852,11 +1898,12 @@ static FigNode *parse_statement(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = expr->line;
+        int col = expr->col;
         char *name = expr->as.name;
         expr->as.name = NULL;
         fig_node_free(expr);
         FigNode *value = parse_expression(p);
-        FigNode *n = new_node(NODE_ASSIGN, line);
+        FigNode *n = new_node(NODE_ASSIGN, line, col);
         n->as.assign.name = name;
         n->as.assign.op = op;
         n->as.assign.value = value;
@@ -1870,8 +1917,9 @@ static FigNode *parse_statement(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = expr->line;
+        int col = expr->col;
         FigNode *value = parse_expression(p);
-        FigNode *n = new_node(NODE_INDEX_ASSIGN, line);
+        FigNode *n = new_node(NODE_INDEX_ASSIGN, line, col);
         n->as.index_assign.object = expr->as.index.object;
         n->as.index_assign.index = expr->as.index.index;
         n->as.index_assign.value = value;
@@ -1890,8 +1938,9 @@ static FigNode *parse_statement(FigParser *p) {
         parser_advance(p);
         FigTokenType op = p->previous.type;
         int line = expr->line;
+        int col = expr->col;
         FigNode *value = parse_expression(p);
-        FigNode *n = new_node(NODE_DOT_ASSIGN, line);
+        FigNode *n = new_node(NODE_DOT_ASSIGN, line, col);
         n->as.dot_assign.object = expr->as.dot.object;
         n->as.dot_assign.name = expr->as.dot.name;
         n->as.dot_assign.value = value;
@@ -1919,7 +1968,7 @@ FigNode *fig_parse(const char *source, const char *filename, FigParser *parser) 
     parser->pending_doc_len = 0;
     parser_advance(parser);
 
-    FigNode *prog = new_node(NODE_PROGRAM, 1);
+    FigNode *prog = new_node(NODE_PROGRAM, 1, 1);
     int capacity = 64;
     prog->as.program.stmts = fig_alloc(sizeof(FigNode*) * capacity);
     prog->as.program.count = 0;

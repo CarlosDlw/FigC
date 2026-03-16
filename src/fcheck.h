@@ -29,6 +29,7 @@ typedef struct SymEntry {
     SymKind kind;
     FigType type;
     int line;           /* line where declared */
+    int col;            /* column where declared */
     int used;           /* was this symbol referenced? */
     int assigned;       /* was this symbol assigned after declaration? */
     int initialized;    /* does this symbol have an initial value? */

@@ -77,7 +77,7 @@ static SymEntry *sym_lookup(SymTable *st, const char *name) {
 }
 
 static SymEntry *sym_declare(SymTable *st, const char *name, SymKind kind,
-                             FigType type, int line) {
+                             FigType type, int line, int col) {
     SymEntry *e = fig_alloc(sizeof(SymEntry));
     size_t len = strlen(name);
     e->name = fig_alloc(len + 1);
@@ -85,6 +85,7 @@ static SymEntry *sym_declare(SymTable *st, const char *name, SymKind kind,
     e->kind = kind;
     e->type = type;
     e->line = line;
+    e->col = col;
     e->used = 0;
     e->assigned = 0;
     e->initialized = 0;
@@ -114,24 +115,24 @@ static void sym_pop_scope(SymTable *st, CheckCtx *ctx) {
         if (e->used || skip_unused) continue;
         switch (e->kind) {
             case SYM_VAR:
-                fig_warning_report(ctx->source, ctx->filename, e->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, e->line, e->col,
                     "variable '%s' declared but never used", e->name);
                 ctx->warnings++;
                 break;
             case SYM_FN:
-                fig_warning_report(ctx->source, ctx->filename, e->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, e->line, e->col,
                     "function '%s' declared but never used", e->name);
                 ctx->warnings++;
                 break;
             case SYM_PARAM:
                 if (strcmp(e->name, "_") != 0) {
-                    fig_warning_report(ctx->source, ctx->filename, e->line, 0,
+                    fig_warning_report(ctx->source, ctx->filename, e->line, e->col,
                         "parameter '%s' is unused", e->name);
                     ctx->warnings++;
                 }
                 break;
             case SYM_MODULE:
-                fig_warning_report(ctx->source, ctx->filename, e->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, e->line, e->col,
                     "module '%s' imported but never used", e->name);
                 ctx->warnings++;
                 break;
@@ -980,7 +981,7 @@ static void check_docstring(const char *doc, FigNode *fn_node,
             /* Validate type name */
             if (ti > 0 && docstring_parse_type(type_buf) == (FigType)-1) {
                 fig_warning_report(ctx->source, ctx->filename,
-                    fn_node->line, 0,
+                    fn_node->line, fn_node->col,
                     "docstring: unknown type '%s' for param '%s'",
                     type_buf, name_buf);
                 ctx->warnings++;
@@ -996,7 +997,7 @@ static void check_docstring(const char *doc, FigNode *fn_node,
             }
             if (!found) {
                 fig_error_report(ctx->source, ctx->filename,
-                    fn_node->line, 0,
+                    fn_node->line, fn_node->col,
                     "docstring: @param '%s' does not match any parameter",
                     name_buf);
                 ctx->errors++;
@@ -1012,7 +1013,7 @@ static void check_docstring(const char *doc, FigNode *fn_node,
             type_buf[ti] = '\0';
             if (ti > 0 && docstring_parse_type(type_buf) == (FigType)-1) {
                 fig_warning_report(ctx->source, ctx->filename,
-                    fn_node->line, 0,
+                    fn_node->line, fn_node->col,
                     "docstring: unknown return type '%s'", type_buf);
                 ctx->warnings++;
             }
@@ -1025,7 +1026,7 @@ static void check_docstring(const char *doc, FigNode *fn_node,
     if (doc_param_count > 0 &&
         doc_param_count != fn_node->as.fn.param_count) {
         fig_warning_report(ctx->source, ctx->filename,
-            fn_node->line, 0,
+            fn_node->line, fn_node->col,
             "docstring: %d @param(s) but function has %d parameter(s)",
             doc_param_count, fn_node->as.fn.param_count);
         ctx->warnings++;
@@ -1107,11 +1108,11 @@ static void extract_module_sigs(const char *mod_name, FigNode *program) {
 ** Returns number of errors found in the module. */
 static int check_file_module(const char *mod_name, const char *rel_path,
                              const char *importer_file, int use_line,
-                             CheckCtx *ctx) {
+                             int use_col, CheckCtx *ctx) {
     char canonical[PATH_MAX];
     if (!checker_resolve_path(rel_path, importer_file,
                               canonical, sizeof(canonical))) {
-        fig_error_report(ctx->source, ctx->filename, use_line, 0,
+        fig_error_report(ctx->source, ctx->filename, use_line, use_col,
             "cannot find module '%s'", rel_path);
         return 1;
     }
@@ -1123,7 +1124,7 @@ static int check_file_module(const char *mod_name, const char *rel_path,
     /* Read file */
     char *source = checker_read_file(canonical);
     if (!source) {
-        fig_error_report(ctx->source, ctx->filename, use_line, 0,
+        fig_error_report(ctx->source, ctx->filename, use_line, use_col,
             "cannot read module '%s'", rel_path);
         return 1;
     }
@@ -1193,7 +1194,7 @@ static const ModProperty *lookup_module_property(const char *module,
 static void register_builtins(SymTable *st) {
     for (int i = 0; i < (int)BUILTIN_COUNT; i++) {
         SymEntry *e = sym_declare(st, builtin_sigs[i].name, SYM_BUILTIN,
-                                  TYPE_FUNCTION, 0);
+                                  TYPE_FUNCTION, 0, 0);
         e->initialized = 1;
         e->used = 1; /* Never warn about unused builtins */
         e->fn_min_argc = builtin_sigs[i].min_argc;
@@ -1223,18 +1224,19 @@ static int literals_equal(FigNode *a, FigNode *b) {
     }
 }
 
-static void report_argc_error(CheckCtx *ctx, int line, const char *name,
+static void report_argc_error(CheckCtx *ctx, int line, int col,
+                               const char *name,
                                int min_argc, int max_argc, int got) {
     if (max_argc < 0) {
-        fig_error_report(ctx->source, ctx->filename, line, 0,
+        fig_error_report(ctx->source, ctx->filename, line, col,
             "'%s' expects at least %d argument(s), got %d",
             name, min_argc, got);
     } else if (min_argc == max_argc) {
-        fig_error_report(ctx->source, ctx->filename, line, 0,
+        fig_error_report(ctx->source, ctx->filename, line, col,
             "'%s' expects %d argument(s), got %d",
             name, min_argc, got);
     } else {
-        fig_error_report(ctx->source, ctx->filename, line, 0,
+        fig_error_report(ctx->source, ctx->filename, line, col,
             "'%s' expects %d to %d arguments, got %d",
             name, min_argc, max_argc, got);
     }
@@ -1290,7 +1292,7 @@ static void check_binary_types(FigNode *node, FigType left, FigType right,
             /* string + string OK, numeric + numeric OK, string + any = concat */
             if (left == TYPE_STRING || right == TYPE_STRING) return;
             if (fig_type_is_numeric(left) && fig_type_is_numeric(right)) return;
-            fig_error_report(ctx->source, ctx->filename, node->line, 0,
+            fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                 "invalid operands to '+': %s and %s",
                 fig_type_name(left), fig_type_name(right));
             ctx->errors++;
@@ -1298,7 +1300,7 @@ static void check_binary_types(FigNode *node, FigType left, FigType right,
 
         case TK_MINUS: case TK_STAR: case TK_SLASH:
             if (fig_type_is_numeric(left) && fig_type_is_numeric(right)) return;
-            fig_error_report(ctx->source, ctx->filename, node->line, 0,
+            fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                 "invalid operands to '%c': %s and %s",
                 op == TK_MINUS ? '-' : op == TK_STAR ? '*' : '/',
                 fig_type_name(left), fig_type_name(right));
@@ -1307,7 +1309,7 @@ static void check_binary_types(FigNode *node, FigType left, FigType right,
 
         case TK_PERCENT:
             if (left == TYPE_INT && right == TYPE_INT) return;
-            fig_error_report(ctx->source, ctx->filename, node->line, 0,
+            fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                 "invalid operands to '%%': %s and %s (modulo requires int)",
                 fig_type_name(left), fig_type_name(right));
             ctx->errors++;
@@ -1316,7 +1318,7 @@ static void check_binary_types(FigNode *node, FigType left, FigType right,
         case TK_GT: case TK_LT: case TK_GE: case TK_LE:
             if (fig_type_is_numeric(left) && fig_type_is_numeric(right)) return;
             if (left == TYPE_STRING && right == TYPE_STRING) return;
-            fig_error_report(ctx->source, ctx->filename, node->line, 0,
+            fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                 "invalid operands to comparison: %s and %s",
                 fig_type_name(left), fig_type_name(right));
             ctx->errors++;
@@ -1333,11 +1335,11 @@ static void check_division_by_zero(FigNode *node, CheckCtx *ctx) {
     if (op != TK_SLASH && op != TK_PERCENT) return;
     FigNode *right = node->as.binary.right;
     if (right->type == NODE_INT_LIT && right->as.int_val == 0) {
-        fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+        fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
             "division by zero");
         ctx->warnings++;
     } else if (right->type == NODE_FLOAT_LIT && right->as.float_val == 0.0) {
-        fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+        fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
             "division by zero");
         ctx->warnings++;
     }
@@ -1349,7 +1351,7 @@ static void check_null_operation(FigNode *node, FigType left, FigType right,
     FigTokenType op = node->as.binary.op;
     if (op == TK_EQEQ || op == TK_NEQ) return; /* null == null is valid */
     if (left == TYPE_NULL || right == TYPE_NULL) {
-        fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+        fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
             "operation on null value");
         ctx->warnings++;
     }
@@ -1364,7 +1366,7 @@ static void check_fn(FigNode *node, CheckCtx *ctx) {
     for (int i = 0; i < node->as.fn.param_count; i++) {
         for (int j = 0; j < i; j++) {
             if (strcmp(node->as.fn.params[i], node->as.fn.params[j]) == 0) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "duplicate parameter '%s'", node->as.fn.params[i]);
                 ctx->errors++;
             }
@@ -1379,7 +1381,7 @@ static void check_fn(FigNode *node, CheckCtx *ctx) {
         if (node->as.fn.optional && node->as.fn.optional[i]) {
             seen_optional = 1;
         } else if (seen_optional) {
-            fig_error_report(ctx->source, ctx->filename, node->line, 0,
+            fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                 "required parameter '%s' after optional parameter",
                 node->as.fn.params[i]);
             ctx->errors++;
@@ -1402,7 +1404,7 @@ static void check_fn(FigNode *node, CheckCtx *ctx) {
     /* Declare "this" if inside a struct method */
     if (ctx->current_struct) {
         SymEntry *self = sym_declare(&ctx->symbols, "this", SYM_VAR,
-                                     TYPE_INSTANCE, node->line);
+                                     TYPE_INSTANCE, node->line, node->col);
         self->initialized = 1;
         self->used = 1;
     }
@@ -1410,7 +1412,7 @@ static void check_fn(FigNode *node, CheckCtx *ctx) {
     /* Declare parameters */
     for (int i = 0; i < node->as.fn.param_count; i++) {
         SymEntry *p = sym_declare(&ctx->symbols, node->as.fn.params[i],
-                                  SYM_PARAM, TYPE_UNKNOWN, node->line);
+                                  SYM_PARAM, TYPE_UNKNOWN, node->line, node->col);
         p->initialized = 1;
     }
 
@@ -1480,21 +1482,21 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
             /* 'this' outside struct method (3.6) */
             if (strcmp(node->as.name, "this") == 0 &&
                 !ctx->current_struct) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'this' can only be used inside a struct method");
                 ctx->errors++;
                 return TYPE_UNKNOWN;
             }
             SymEntry *e = sym_lookup(&ctx->symbols, node->as.name);
             if (!e) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "use of undeclared variable '%s'", node->as.name);
                 ctx->errors++;
                 return TYPE_UNKNOWN;
             }
             e->used = 1;
             if (!e->initialized && e->kind == SYM_VAR) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                     "variable '%s' used before being initialized", e->name);
                 ctx->warnings++;
             }
@@ -1512,7 +1514,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
             check_expr(node->as.list_comp.iterable, ctx);
             sym_push_scope(&ctx->symbols);
             SymEntry *e = sym_declare(&ctx->symbols, node->as.list_comp.var_name,
-                        SYM_VAR, TYPE_UNKNOWN, node->line);
+                        SYM_VAR, TYPE_UNKNOWN, node->line, node->col);
             e->used = 1;
             e->initialized = 1;
             check_expr(node->as.list_comp.expr, ctx);
@@ -1535,7 +1537,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                     if (strcmp(node->as.object.keys[i],
                               node->as.object.keys[j]) == 0) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "duplicate key '%s' in object literal",
                             node->as.object.keys[i]);
                         ctx->errors++;
@@ -1562,7 +1564,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
             if (node->as.unary.op == TK_NOT) return TYPE_BOOL;
             if (node->as.unary.op == TK_MINUS || node->as.unary.op == TK_PLUS) {
                 if (operand != TYPE_UNKNOWN && !fig_type_is_numeric(operand)) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "invalid operand to unary '%c': %s",
                         node->as.unary.op == TK_MINUS ? '-' : '+',
                         fig_type_name(operand));
@@ -1589,7 +1591,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                 check_expr(node->as.call.args[i], ctx);
 
             if (!e) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "call to undeclared function '%s'", name);
                 ctx->errors++;
                 return TYPE_UNKNOWN;
@@ -1603,7 +1605,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                     if (!has_spread &&
                         (argc < sig->min_argc ||
                         (sig->max_argc >= 0 && argc > sig->max_argc))) {
-                        report_argc_error(ctx, node->line, name,
+                        report_argc_error(ctx, node->line, node->col, name,
                             sig->min_argc, sig->max_argc, argc);
                     }
 
@@ -1616,7 +1618,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                             (void)strtod(s, &end);
                             if (*end != '\0') {
                                 fig_warning_report(ctx->source, ctx->filename,
-                                    node->line, 0,
+                                    node->line, node->col,
                                     "int() called with non-numeric string "
                                     "\"%s\"", s);
                                 ctx->warnings++;
@@ -1633,7 +1635,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                             (void)strtod(s, &end);
                             if (*end != '\0') {
                                 fig_warning_report(ctx->source, ctx->filename,
-                                    node->line, 0,
+                                    node->line, node->col,
                                     "float() called with non-numeric string "
                                     "\"%s\"", s);
                                 ctx->warnings++;
@@ -1649,7 +1651,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                             (step->type == NODE_FLOAT_LIT &&
                              step->as.float_val == 0.0)) {
                             fig_error_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "range() step cannot be zero");
                             ctx->errors++;
                         }
@@ -1670,7 +1672,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                                 ((s < e2 && st < 0) ||
                                  (s > e2 && st > 0))) {
                                 fig_warning_report(ctx->source, ctx->filename,
-                                    node->line, 0,
+                                    node->line, node->col,
                                     "range() step has wrong direction; "
                                     "loop will not execute");
                                 ctx->warnings++;
@@ -1685,7 +1687,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                                 node->as.call.args[i], ctx);
                             if (at != TYPE_UNKNOWN && at != TYPE_INT) {
                                 fig_warning_report(ctx->source, ctx->filename,
-                                    node->line, 0,
+                                    node->line, node->col,
                                     "range() argument %d should be int, "
                                     "got %s", i + 1, fig_type_name(at));
                                 ctx->warnings++;
@@ -1699,7 +1701,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                                                      ctx);
                         if (at != TYPE_UNKNOWN && at != TYPE_LIST) {
                             fig_warning_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "enumerate() expects a list, got %s",
                                 fig_type_name(at));
                             ctx->warnings++;
@@ -1715,7 +1717,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                                                      ctx);
                         if (at != TYPE_UNKNOWN && at != TYPE_STRING) {
                             fig_warning_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "%s() expects a string, got %s",
                                 name, fig_type_name(at));
                             ctx->warnings++;
@@ -1728,7 +1730,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                 if (!has_spread &&
                     (argc < e->fn_min_argc ||
                     (e->fn_max_argc >= 0 && argc > e->fn_max_argc))) {
-                    report_argc_error(ctx, node->line, name,
+                    report_argc_error(ctx, node->line, node->col, name,
                         e->fn_min_argc, e->fn_max_argc, argc);
                 }
                 return TYPE_UNKNOWN;
@@ -1738,14 +1740,14 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                     /* Has init method — use its argc */
                     if (argc < e->fn_min_argc ||
                         (e->fn_max_argc >= 0 && argc > e->fn_max_argc)) {
-                        report_argc_error(ctx, node->line, name,
+                        report_argc_error(ctx, node->line, node->col, name,
                             e->fn_min_argc, e->fn_max_argc, argc);
                     }
                 } else if (!has_spread && e->field_count > 0) {
                     /* No init method: max args is field count */
                     int max_args = e->field_count;
                     if (argc > max_args) {
-                        report_argc_error(ctx, node->line, name,
+                        report_argc_error(ctx, node->line, node->col, name,
                             0, max_args, argc);
                     }
                 }
@@ -1754,7 +1756,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                 /* Dynamic typing: any var/param could hold a function */
                 return TYPE_UNKNOWN;
             } else if (e->kind != SYM_ENUM) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'%s' is not a function", name);
                 ctx->errors++;
             }
@@ -1784,13 +1786,13 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                 if (!e) {
                     if (is_valid_module(obj_name)) {
                         fig_warning_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "module '%s' used without 'use %s'",
                             obj_name, obj_name);
                         ctx->warnings++;
                     } else {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "use of undeclared identifier '%s'", obj_name);
                         ctx->errors++;
                     }
@@ -1806,7 +1808,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
 
                     if (!sig) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "module '%s' has no function '%s'",
                             obj_name, fn_name);
                         ctx->errors++;
@@ -1819,7 +1821,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                         char full_name[128];
                         snprintf(full_name, sizeof(full_name), "%s.%s",
                                  obj_name, fn_name);
-                        report_argc_error(ctx, node->line, full_name,
+                        report_argc_error(ctx, node->line, node->col, full_name,
                             sig->min_argc, sig->max_argc, argc);
                     }
 
@@ -1831,7 +1833,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                     const char *fn_name = node->as.method_call.name;
                     if (fn_name && strcmp(fn_name, "init") == 0) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "'init' is the constructor of '%s' and cannot "
                             "be called directly; use '%s(...)' instead",
                             obj_name, obj_name);
@@ -1854,7 +1856,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                 SymEntry *e = sym_lookup(&ctx->symbols, obj_name);
 
                 if (!e) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "use of undeclared identifier '%s'", obj_name);
                     ctx->errors++;
                     return TYPE_UNKNOWN;
@@ -1872,7 +1874,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                         lookup_module_fn_sig(obj_name, node->as.dot.name);
                     if (sig) return TYPE_FUNCTION;
 
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "module '%s' has no member '%s'",
                         obj_name, node->as.dot.name);
                     ctx->errors++;
@@ -1893,7 +1895,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                         }
                         if (!found) {
                             fig_error_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "enum '%s' has no variant '%s'",
                                 e->name, node->as.dot.name);
                             ctx->errors++;
@@ -1907,7 +1909,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                     /* init is the constructor, not accessible via dot */
                     if (strcmp(node->as.dot.name, "init") == 0) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "'init' is the constructor of '%s' and cannot "
                             "be accessed directly; use '%s(...)' instead",
                             e->name, e->name);
@@ -1929,7 +1931,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                     }
                     if (!found) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "struct '%s' has no field or method '%s'",
                             e->name, node->as.dot.name);
                         ctx->errors++;
@@ -1941,7 +1943,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                 if (e->type == TYPE_INT || e->type == TYPE_FLOAT ||
                     e->type == TYPE_BOOL || e->type == TYPE_NULL) {
                     fig_warning_report(ctx->source, ctx->filename,
-                        node->line, 0,
+                        node->line, node->col,
                         "dot access on value of type '%s'",
                         fig_type_name(e->type));
                     ctx->warnings++;
@@ -1951,7 +1953,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                 if (obj_t == TYPE_INT || obj_t == TYPE_FLOAT ||
                     obj_t == TYPE_BOOL || obj_t == TYPE_NULL) {
                     fig_warning_report(ctx->source, ctx->filename,
-                        node->line, 0,
+                        node->line, node->col,
                         "dot access on value of type '%s'",
                         fig_type_name(obj_t));
                     ctx->warnings++;
@@ -1968,7 +1970,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
             if (obj_t != TYPE_UNKNOWN && obj_t != TYPE_LIST &&
                 obj_t != TYPE_STRING && obj_t != TYPE_OBJECT &&
                 obj_t != TYPE_INSTANCE) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                     "indexing a value of type '%s'", fig_type_name(obj_t));
                 ctx->warnings++;
             }
@@ -1976,13 +1978,13 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
             if (idx_t != TYPE_UNKNOWN && obj_t != TYPE_UNKNOWN) {
                 if ((obj_t == TYPE_LIST || obj_t == TYPE_STRING) &&
                     idx_t != TYPE_INT) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "index on '%s' must be int, got '%s'",
                         fig_type_name(obj_t), fig_type_name(idx_t));
                     ctx->errors++;
                 }
                 if (obj_t == TYPE_OBJECT && idx_t != TYPE_STRING) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "index on object must be string, got '%s'",
                         fig_type_name(idx_t));
                     ctx->errors++;
@@ -1996,14 +1998,14 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
             FigType obj_t = check_expr(node->as.slice.object, ctx);
             if (obj_t != TYPE_UNKNOWN && obj_t != TYPE_LIST &&
                 obj_t != TYPE_STRING) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                     "slicing a value of type '%s'", fig_type_name(obj_t));
                 ctx->warnings++;
             }
             if (node->as.slice.start) {
                 FigType st = check_expr(node->as.slice.start, ctx);
                 if (st != TYPE_UNKNOWN && st != TYPE_INT) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "slice start must be int, got '%s'",
                         fig_type_name(st));
                     ctx->errors++;
@@ -2012,7 +2014,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
             if (node->as.slice.stop) {
                 FigType st = check_expr(node->as.slice.stop, ctx);
                 if (st != TYPE_UNKNOWN && st != TYPE_INT) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "slice stop must be int, got '%s'",
                         fig_type_name(st));
                     ctx->errors++;
@@ -2021,7 +2023,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
             if (node->as.slice.step) {
                 FigType st = check_expr(node->as.slice.step, ctx);
                 if (st != TYPE_UNKNOWN && st != TYPE_INT) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "slice step must be int, got '%s'",
                         fig_type_name(st));
                     ctx->errors++;
@@ -2052,7 +2054,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
         /* Await */
         case NODE_AWAIT:
             if (!ctx->in_async) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'await' can only be used inside an async function");
                 ctx->errors++;
             }
@@ -2065,7 +2067,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                 node->as.await_expr.expr->type != NODE_CALL &&
                 node->as.await_expr.expr->type != NODE_METHOD_CALL &&
                 node->as.await_expr.expr->type != NODE_BLOCK) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'spawn' requires a function call or block");
                 ctx->errors++;
             }
@@ -2103,7 +2105,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                     sym_push_scope(&ctx->symbols);
                     SymEntry *ev = sym_declare(&ctx->symbols,
                         node->as.try_stmt.error_var, SYM_VAR,
-                        TYPE_OBJECT, node->line);
+                        TYPE_OBJECT, node->line, node->col);
                     ev->initialized = 1;
                     ev->used = 1;
                     check_block(node->as.try_stmt.handler, ctx);
@@ -2145,7 +2147,7 @@ static void check_match(FigNode *node, CheckCtx *ctx) {
 
     /* Must have at least one arm */
     if (ac == 0) {
-        fig_error_report(ctx->source, ctx->filename, node->line, 0,
+        fig_error_report(ctx->source, ctx->filename, node->line, node->col,
             "match requires at least one arm");
         ctx->errors++;
         return;
@@ -2153,7 +2155,7 @@ static void check_match(FigNode *node, CheckCtx *ctx) {
 
     /* Last arm must be wildcard */
     if (!node->as.match_stmt.arms[ac - 1].is_wildcard) {
-        fig_error_report(ctx->source, ctx->filename, node->line, 0,
+        fig_error_report(ctx->source, ctx->filename, node->line, node->col,
             "match requires a wildcard '_' as the last arm");
         ctx->errors++;
     }
@@ -2161,7 +2163,7 @@ static void check_match(FigNode *node, CheckCtx *ctx) {
     /* Wildcard only on last arm */
     for (int i = 0; i < ac - 1; i++) {
         if (node->as.match_stmt.arms[i].is_wildcard) {
-            fig_error_report(ctx->source, ctx->filename, node->line, 0,
+            fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                 "wildcard '_' must be the last arm in match");
             ctx->errors++;
         }
@@ -2180,7 +2182,7 @@ static void check_match(FigNode *node, CheckCtx *ctx) {
                     FigNode *other = node->as.match_stmt.arms[ii].patterns[jj];
                     if (is_literal(other) && literals_equal(pat, other)) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0, "duplicate pattern in match");
+                            node->line, node->col, "duplicate pattern in match");
                         ctx->errors++;
                     }
                 }
@@ -2206,7 +2208,7 @@ static void check_match(FigNode *node, CheckCtx *ctx) {
                 else if (pat->type == NODE_NULL_LIT) pat_t = TYPE_NULL;
                 if (pat_t != TYPE_UNKNOWN && pat_t != subj_t) {
                     fig_warning_report(ctx->source, ctx->filename,
-                        node->line, 0,
+                        node->line, node->col,
                         "match subject is '%s' but pattern is '%s'",
                         fig_type_name(subj_t), fig_type_name(pat_t));
                     ctx->warnings++;
@@ -2235,7 +2237,7 @@ static void check_match(FigNode *node, CheckCtx *ctx) {
             }
         }
         if (all_same && total_patterns > 1) {
-            fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+            fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                 "all match patterns have the same value");
             ctx->warnings++;
         }
@@ -2249,7 +2251,7 @@ static void check_match(FigNode *node, CheckCtx *ctx) {
         FigNode *body = node->as.match_stmt.arms[i].body;
         /* Empty match arm body (9.2.1) */
         if (!body || (body->type == NODE_BLOCK && body->as.block.count == 0)) {
-            fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+            fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                 "match arm has empty body");
             ctx->warnings++;
         }
@@ -2304,7 +2306,8 @@ static void check_block(FigNode *node, CheckCtx *ctx) {
         for (int i = 0; i < node->as.block.count; i++) {
             if (terminated) {
                 fig_warning_report(ctx->source, ctx->filename,
-                    node->as.block.stmts[i]->line, 0,
+                    node->as.block.stmts[i]->line,
+                    node->as.block.stmts[i]->col,
                     "unreachable code after %s",
                     node->as.block.stmts[i - 1]->type == NODE_RETURN
                         ? "return"
@@ -2325,13 +2328,14 @@ static void check_block(FigNode *node, CheckCtx *ctx) {
 }
 
 /* Walk a destructuring pattern and declare all bound variables */
-static void check_destr_pattern(FigNode *pattern, CheckCtx *ctx, int line) {
+static void check_destr_pattern(FigNode *pattern, CheckCtx *ctx,
+                                int line, int col) {
     if (!pattern) return;
     if (pattern->type == NODE_IDENT) {
         const char *name = pattern->as.name;
         SymEntry *existing = sym_lookup_local(&ctx->symbols, name);
         if (existing) {
-            fig_warning_report(ctx->source, ctx->filename, line, 0,
+            fig_warning_report(ctx->source, ctx->filename, line, col,
                 "redeclaration of '%s' (first declared at line %d)",
                 name, existing->line);
             ctx->warnings++;
@@ -2339,7 +2343,7 @@ static void check_destr_pattern(FigNode *pattern, CheckCtx *ctx, int line) {
         if (!existing) {
             SymEntry *outer = sym_lookup(&ctx->symbols, name);
             if (outer && outer->kind == SYM_VAR) {
-                fig_warning_report(ctx->source, ctx->filename, line, 0,
+                fig_warning_report(ctx->source, ctx->filename, line, col,
                     "variable '%s' shadows variable from outer scope "
                     "(line %d)", name, outer->line);
                 ctx->warnings++;
@@ -2347,21 +2351,22 @@ static void check_destr_pattern(FigNode *pattern, CheckCtx *ctx, int line) {
         }
         if (!existing) {
             SymEntry *e = sym_declare(&ctx->symbols, name,
-                                      SYM_VAR, TYPE_UNKNOWN, line);
+                                      SYM_VAR, TYPE_UNKNOWN, line, col);
             e->initialized = 1;
         }
         return;
     }
     if (pattern->type == NODE_DESTR_LIST) {
         for (int i = 0; i < pattern->as.destr_list.count; i++) {
-            check_destr_pattern(pattern->as.destr_list.elements[i], ctx, line);
+            check_destr_pattern(pattern->as.destr_list.elements[i], ctx,
+                                line, col);
         }
         if (pattern->as.destr_list.rest_name) {
             const char *rn = pattern->as.destr_list.rest_name;
             SymEntry *existing = sym_lookup_local(&ctx->symbols, rn);
             if (!existing) {
                 SymEntry *e = sym_declare(&ctx->symbols, rn,
-                                          SYM_VAR, TYPE_LIST, line);
+                                          SYM_VAR, TYPE_LIST, line, col);
                 e->initialized = 1;
             }
         }
@@ -2369,14 +2374,15 @@ static void check_destr_pattern(FigNode *pattern, CheckCtx *ctx, int line) {
     }
     if (pattern->type == NODE_DESTR_OBJ) {
         for (int i = 0; i < pattern->as.destr_obj.count; i++) {
-            check_destr_pattern(pattern->as.destr_obj.patterns[i], ctx, line);
+            check_destr_pattern(pattern->as.destr_obj.patterns[i], ctx,
+                                line, col);
         }
         if (pattern->as.destr_obj.rest_name) {
             const char *rn = pattern->as.destr_obj.rest_name;
             SymEntry *existing = sym_lookup_local(&ctx->symbols, rn);
             if (!existing) {
                 SymEntry *e = sym_declare(&ctx->symbols, rn,
-                                          SYM_VAR, TYPE_OBJECT, line);
+                                          SYM_VAR, TYPE_OBJECT, line, col);
                 e->initialized = 1;
             }
         }
@@ -2409,7 +2415,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             SymEntry *existing = sym_lookup_local(&ctx->symbols,
                                                    node->as.let.name);
             if (existing) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, node->line, node->as.let.name_col,
                     "redeclaration of '%s' (first declared at line %d)",
                     node->as.let.name, existing->line);
                 ctx->warnings++;
@@ -2420,7 +2426,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 SymEntry *outer = sym_lookup(&ctx->symbols, node->as.let.name);
                 if (outer && outer->kind == SYM_VAR) {
                     fig_warning_report(ctx->source, ctx->filename,
-                        node->line, 0,
+                        node->line, node->as.let.name_col,
                         "variable '%s' shadows variable from outer scope "
                         "(line %d)", node->as.let.name, outer->line);
                     ctx->warnings++;
@@ -2441,7 +2447,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     if (ti > 0 &&
                         docstring_parse_type(type_buf) == (FigType)-1) {
                         fig_warning_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "docstring: unknown type '%s' for @type",
                             type_buf);
                         ctx->warnings++;
@@ -2458,7 +2464,8 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             /* Declare variable */
             if (!existing) {
                 SymEntry *e = sym_declare(&ctx->symbols, node->as.let.name,
-                                          SYM_VAR, init_type, node->line);
+                                          SYM_VAR, init_type, node->line,
+                                          node->as.let.name_col);
                 e->initialized = (node->as.let.init != NULL);
             }
             break;
@@ -2470,7 +2477,8 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 check_expr(node->as.destr_let.init, ctx);
             }
             /* Declare all variables from the pattern */
-            check_destr_pattern(node->as.destr_let.pattern, ctx, node->line);
+            check_destr_pattern(node->as.destr_let.pattern, ctx, node->line,
+                                node->col);
             break;
         }
 
@@ -2485,7 +2493,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             /* Check variable is declared */
             SymEntry *e = sym_lookup(&ctx->symbols, node->as.assign.name);
             if (!e) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "assignment to undeclared variable '%s'",
                     node->as.assign.name);
                 ctx->errors++;
@@ -2503,7 +2511,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                             val_type != TYPE_STRING &&
                             e->type != TYPE_STRING) {
                             fig_error_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "invalid type '%s' for '+=' operator",
                                 fig_type_name(val_type));
                             ctx->errors++;
@@ -2513,7 +2521,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         if (val_type != TYPE_UNKNOWN &&
                             val_type != TYPE_INT) {
                             fig_error_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "invalid type '%s' for '%%=' operator "
                                 "(modulo requires int)",
                                 fig_type_name(val_type));
@@ -2522,7 +2530,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         if (e->type != TYPE_UNKNOWN &&
                             e->type != TYPE_INT) {
                             fig_error_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "variable '%s' of type '%s' does not support "
                                 "'%%=' (modulo requires int)",
                                 node->as.assign.name,
@@ -2534,7 +2542,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         if (val_type != TYPE_UNKNOWN &&
                             !fig_type_is_numeric(val_type)) {
                             fig_error_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "invalid type '%s' for compound assignment",
                                 fig_type_name(val_type));
                             ctx->errors++;
@@ -2542,7 +2550,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         if (e->type != TYPE_UNKNOWN &&
                             !fig_type_is_numeric(e->type)) {
                             fig_error_report(ctx->source, ctx->filename,
-                                node->line, 0,
+                                node->line, node->col,
                                 "variable '%s' of type '%s' does not support "
                                 "arithmetic assignment",
                                 node->as.assign.name,
@@ -2563,7 +2571,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
         case NODE_INCDEC: {
             FigType t = check_expr(node->as.incdec.target, ctx);
             if (t != TYPE_UNKNOWN && !fig_type_is_numeric(t)) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "cannot apply '%s' to type '%s'",
                     node->as.incdec.op == TK_PLUSPLUS ? "++" : "--",
                     fig_type_name(t));
@@ -2588,14 +2596,14 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         existing->kind == SYM_FN     ? "function" : NULL;
                     if (kind_str) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "function '%s' conflicts with %s '%s' "
                             "(declared at line %d)",
                             node->as.fn.name, kind_str, existing->name,
                             existing->line);
                     } else {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "redeclaration of '%s' (first declared at "
                             "line %d)",
                             node->as.fn.name, existing->line);
@@ -2607,7 +2615,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         lookup_builtin_sig(node->as.fn.name);
                     if (bsig) {
                         fig_warning_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "function '%s' shadows a builtin function",
                             node->as.fn.name);
                         ctx->warnings++;
@@ -2615,7 +2623,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
 
                     SymEntry *e = sym_declare(&ctx->symbols, node->as.fn.name,
                                               SYM_FN, TYPE_FUNCTION,
-                                              node->line);
+                                              node->line, node->col);
                     e->initialized = 1;
 
                     /* Calculate min/max argc */
@@ -2648,7 +2656,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
 
         case NODE_RETURN:
             if (!ctx->in_function) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'return' used outside of a function");
                 ctx->errors++;
             }
@@ -2662,7 +2670,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             SymEntry *existing = sym_lookup_local(&ctx->symbols,
                                                    node->as.struct_decl.name);
             if (existing) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "redeclaration of '%s' (first declared at line %d)",
                     node->as.struct_decl.name, existing->line);
                 ctx->errors++;
@@ -2674,7 +2682,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 }
                 SymEntry *e = sym_declare(&ctx->symbols,
                     node->as.struct_decl.name, SYM_STRUCT,
-                    TYPE_STRUCT_DEF, node->line);
+                    TYPE_STRUCT_DEF, node->line, node->col);
                 e->initialized = 1;
                 e->used = 1; /* Don't warn about unused struct defs */
                 e->field_count = node->as.struct_decl.field_count;
@@ -2726,7 +2734,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     if (strcmp(node->as.struct_decl.field_names[i],
                               node->as.struct_decl.field_names[j]) == 0) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "duplicate field '%s' in struct '%s'",
                             node->as.struct_decl.field_names[i],
                             node->as.struct_decl.name);
@@ -2743,7 +2751,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     if (mi->as.fn.name && mj->as.fn.name &&
                         strcmp(mi->as.fn.name, mj->as.fn.name) == 0) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "duplicate method '%s' in struct '%s'",
                             mi->as.fn.name, node->as.struct_decl.name);
                         ctx->errors++;
@@ -2759,7 +2767,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         strcmp(node->as.struct_decl.field_names[i],
                                mj->as.fn.name) == 0) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "field '%s' conflicts with method of same name "
                             "in struct '%s'",
                             node->as.struct_decl.field_names[i],
@@ -2793,14 +2801,14 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             SymEntry *existing = sym_lookup_local(&ctx->symbols,
                                                    node->as.enum_decl.name);
             if (existing) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "redeclaration of '%s' (first declared at line %d)",
                     node->as.enum_decl.name, existing->line);
                 ctx->errors++;
             } else {
                 SymEntry *e = sym_declare(&ctx->symbols,
                     node->as.enum_decl.name, SYM_ENUM,
-                    TYPE_ENUM, node->line);
+                    TYPE_ENUM, node->line, node->col);
                 e->initialized = 1;
                 e->used = 1;
                 /* Store variant names for 4.4 */
@@ -2820,7 +2828,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     if (strcmp(node->as.enum_decl.variant_names[i],
                               node->as.enum_decl.variant_names[j]) == 0) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "duplicate variant '%s' in enum '%s'",
                             node->as.enum_decl.variant_names[i],
                             node->as.enum_decl.name);
@@ -2839,7 +2847,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         val->type != NODE_BOOL_LIT &&
                         val->type != NODE_NULL_LIT) {
                         fig_error_report(ctx->source, ctx->filename,
-                            val->line, 0,
+                            val->line, val->col,
                             "enum variant value must be a literal");
                         ctx->errors++;
                     }
@@ -2858,7 +2866,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             /* Check duplicate import */
             SymEntry *existing = sym_lookup(&ctx->symbols, mod_name);
             if (existing && existing->kind == SYM_MODULE) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                     "module '%s' already imported (line %d)",
                     mod_name, existing->line);
                 ctx->warnings++;
@@ -2869,7 +2877,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 /* File module: resolve, check recursively, extract sigs */
                 int mod_errors = check_file_module(
                     mod_name, node->as.use_stmt.path,
-                    ctx->filename, node->line, ctx);
+                    ctx->filename, node->line, node->col, ctx);
                 if (mod_errors > 0) {
                     ctx->errors++;
                     break;
@@ -2885,7 +2893,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 FigRegEntry *re = fig_registry_find(&checker_reg,
                                                     node->as.use_stmt.path);
                 if (!re) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "package '%s' not installed", node->as.use_stmt.path);
                     ctx->errors++;
                     break;
@@ -2902,7 +2910,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 if (tp_blen > 4 && strcmp(tp_base + tp_blen - 4, ".fig") == 0)
                     tp_base[tp_blen - 4] = '\0';
                 int mod_errors = check_file_module(
-                    mod_name, tp_base, tp_full, node->line, ctx);
+                    mod_name, tp_base, tp_full, node->line, node->col, ctx);
                 if (mod_errors > 0) {
                     ctx->errors++;
                     break;
@@ -2910,7 +2918,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             } else {
                 /* Builtin module: validate name */
                 if (!is_valid_module(mod_name)) {
-                    fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                    fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                         "unknown module '%s'", mod_name);
                     ctx->errors++;
                     break;
@@ -2919,7 +2927,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
 
             /* Declare module in scope */
             SymEntry *e = sym_declare(&ctx->symbols, mod_name, SYM_MODULE,
-                                      TYPE_UNKNOWN, node->line);
+                                      TYPE_UNKNOWN, node->line, node->col);
             e->initialized = 1;
             break;
         }
@@ -2928,7 +2936,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
 
         case NODE_BREAK:
             if (!ctx->in_loop) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'break' used outside of a loop");
                 ctx->errors++;
             }
@@ -2936,7 +2944,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
 
         case NODE_CONTINUE:
             if (!ctx->in_loop) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'continue' used outside of a loop");
                 ctx->errors++;
             }
@@ -2957,20 +2965,20 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             if (cond && cond->type == NODE_BOOL_LIT) {
                 if (!cond->as.bool_val) {
                     fig_warning_report(ctx->source, ctx->filename,
-                        node->line, 0,
+                        node->line, node->col,
                         "condition is always false; loop body never executes");
                     ctx->warnings++;
                 } else {
                     /* 8.2.7: while(true) without break */
                     if (!block_contains_break(node->as.while_stmt.body)) {
                         fig_warning_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "condition is always true and loop body has no "
                             "'break'; possible infinite loop");
                         ctx->warnings++;
                     } else {
                         fig_warning_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "condition is always true; possible infinite loop");
                         ctx->warnings++;
                     }
@@ -2992,7 +3000,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             if (node->as.for_stmt.condition &&
                 node->as.for_stmt.condition->type == NODE_BOOL_LIT &&
                 !node->as.for_stmt.condition->as.bool_val) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                     "for condition is always false; loop body never executes");
                 ctx->warnings++;
             }
@@ -3012,7 +3020,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             if (iter_t != TYPE_UNKNOWN && iter_t != TYPE_LIST &&
                 iter_t != TYPE_STRING && iter_t != TYPE_OBJECT &&
                 iter_t != TYPE_INSTANCE) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                     "for-in on value of type '%s' may not be iterable",
                     fig_type_name(iter_t));
                 ctx->warnings++;
@@ -3028,7 +3036,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     is_enumerate = 1;
                 if (!is_enumerate) {
                     fig_warning_report(ctx->source, ctx->filename,
-                        node->line, 0,
+                        node->line, node->col,
                         "for-in with two variables on '%s'; "
                         "use 'for x in ...' or wrap with enumerate()",
                         fig_type_name(iter_t));
@@ -3042,14 +3050,14 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             if (node->as.for_in_stmt.var_name) {
                 SymEntry *v = sym_declare(&ctx->symbols,
                     node->as.for_in_stmt.var_name, SYM_VAR,
-                    TYPE_UNKNOWN, node->line);
+                    TYPE_UNKNOWN, node->line, node->col);
                 v->initialized = 1;
                 v->used = 1; /* Loop vars are implicitly used */
             }
             if (node->as.for_in_stmt.var_name2) {
                 SymEntry *v2 = sym_declare(&ctx->symbols,
                     node->as.for_in_stmt.var_name2, SYM_VAR,
-                    TYPE_UNKNOWN, node->line);
+                    TYPE_UNKNOWN, node->line, node->col);
                 v2->initialized = 1;
                 v2->used = 1;
             }
@@ -3065,7 +3073,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             /* Constant condition warning (8.2.5) */
             if (node->as.if_stmt.condition &&
                 node->as.if_stmt.condition->type == NODE_BOOL_LIT) {
-                fig_warning_report(ctx->source, ctx->filename, node->line, 0,
+                fig_warning_report(ctx->source, ctx->filename, node->line, node->col,
                     "condition is always %s",
                     node->as.if_stmt.condition->as.bool_val
                         ? "true" : "false");
@@ -3078,7 +3086,8 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     node->as.if_stmt.elif_conditions[i]->type
                         == NODE_BOOL_LIT) {
                     fig_warning_report(ctx->source, ctx->filename,
-                        node->as.if_stmt.elif_conditions[i]->line, 0,
+                        node->as.if_stmt.elif_conditions[i]->line,
+                        node->as.if_stmt.elif_conditions[i]->col,
                         "elif condition is always %s",
                         node->as.if_stmt.elif_conditions[i]->as.bool_val
                             ? "true" : "false");
@@ -3107,14 +3116,14 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         existing->kind == SYM_FN     ? "function" : NULL;
                     if (kind_str) {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "function '%s' conflicts with %s '%s' "
                             "(declared at line %d)",
                             node->as.fn.name, kind_str, existing->name,
                             existing->line);
                     } else {
                         fig_error_report(ctx->source, ctx->filename,
-                            node->line, 0,
+                            node->line, node->col,
                             "redeclaration of '%s' (first declared at "
                             "line %d)",
                             node->as.fn.name, existing->line);
@@ -3123,7 +3132,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 } else {
                     SymEntry *e = sym_declare(&ctx->symbols, node->as.fn.name,
                                               SYM_FN, TYPE_FUNCTION,
-                                              node->line);
+                                              node->line, node->col);
                     e->initialized = 1;
                     int plimit2 = node->as.fn.has_rest
                         ? node->as.fn.param_count - 1 : node->as.fn.param_count;
@@ -3153,7 +3162,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
 
         case NODE_AWAIT:
             if (!ctx->in_async) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'await' can only be used inside an async function");
                 ctx->errors++;
             }
@@ -3166,12 +3175,12 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
 
         case NODE_SELECT: {
             if (!ctx->in_async) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "'select' can only be used inside an async function");
                 ctx->errors++;
             }
             if (node->as.select_stmt.branch_count == 0) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "select requires at least one branch");
                 ctx->errors++;
             }
@@ -3180,7 +3189,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 if (node->as.select_stmt.branches[i].var_name) {
                     SymEntry *v = sym_declare(&ctx->symbols,
                         node->as.select_stmt.branches[i].var_name,
-                        SYM_VAR, TYPE_UNKNOWN, node->line);
+                        SYM_VAR, TYPE_UNKNOWN, node->line, node->col);
                     v->initialized = 1;
                 }
                 check_expr(node->as.select_stmt.branches[i].expr, ctx);
@@ -3197,7 +3206,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             /* Index assign on non-indexable type (14.2) */
             if (obj_t != TYPE_UNKNOWN && obj_t != TYPE_LIST &&
                 obj_t != TYPE_OBJECT && obj_t != TYPE_INSTANCE) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "cannot assign by index to value of type '%s'",
                     fig_type_name(obj_t));
                 ctx->errors++;
@@ -3212,7 +3221,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             if (obj_t == TYPE_INT || obj_t == TYPE_FLOAT ||
                 obj_t == TYPE_BOOL || obj_t == TYPE_NULL ||
                 obj_t == TYPE_STRING) {
-                fig_error_report(ctx->source, ctx->filename, node->line, 0,
+                fig_error_report(ctx->source, ctx->filename, node->line, node->col,
                     "cannot assign property on value of type '%s'",
                     fig_type_name(obj_t));
                 ctx->errors++;
@@ -3252,7 +3261,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     sym_push_scope(&ctx->symbols);
                     SymEntry *ev = sym_declare(&ctx->symbols,
                         node->as.try_stmt.error_var, SYM_VAR,
-                        TYPE_OBJECT, node->line);
+                        TYPE_OBJECT, node->line, node->col);
                     ev->initialized = 1;
                     ev->used = 1;
                     check_block(node->as.try_stmt.handler, ctx);
@@ -3321,7 +3330,7 @@ CheckResult fig_check_ex(FigNode *program, const char *source,
     /* __pkg_dir is a native variable — always available */
     {
         SymEntry *pd = sym_declare(&ctx.symbols, "__pkg_dir",
-                                   SYM_VAR, TYPE_STRING, 0);
+                                   SYM_VAR, TYPE_STRING, 0, 0);
         pd->initialized = 1;
         pd->used = 1;
     }
@@ -3368,7 +3377,7 @@ CheckResult fig_check_module(FigNode *program, const char *source,
     /* __pkg_dir is a native variable — always available */
     {
         SymEntry *pd = sym_declare(&ctx.symbols, "__pkg_dir",
-                                   SYM_VAR, TYPE_STRING, 0);
+                                   SYM_VAR, TYPE_STRING, 0, 0);
         pd->initialized = 1;
         pd->used = 1;
     }

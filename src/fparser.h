@@ -67,6 +67,7 @@ typedef struct FigNode FigNode;
 struct FigNode {
     FigNodeType type;
     int line;
+    int col;
 
     union {
         /* NODE_INT_LIT */
@@ -93,6 +94,7 @@ struct FigNode {
         /* NODE_LET: name + optional init */
         struct {
             char *name;
+            int name_col;       /* column of the identifier */
             FigNode *init;      /* NULL if no initializer */
             char *docstring;    /* raw ## lines, NULL if none */
         } let;

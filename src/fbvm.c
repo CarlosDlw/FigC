@@ -30,8 +30,7 @@
 /* ---- bytecode-only helpers (forward declarations) ---- */
 static FigValue bvm_eval(FigNode *node, FigState *state);
 static int bvm_exec(FigNode *node, FigState *state);
-static FigValue bvm_call_function(FigFunction *fn, FigValue *args, int argc,
-                                   int line, FigState *state);
+/* declared in fbvm.h — not static */
 static int bvm_destructure(FigNode *pattern, FigValue val,
                             int line, FigState *state);
 
@@ -388,8 +387,8 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
                     sp -= (argc + 1);
                     PUSH(fig_value_future(fut));
                 } else {
-                    FigValue result = bvm_call_function(fn, args, argc,
-                                                        instr->line, state);
+                    FigValue result = fig_bvm_call_function(fn, args, argc,
+                                                            instr->line, state);
                     sp -= (argc + 1);
                     PUSH(result);
                 }
@@ -1019,9 +1018,9 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
                     FigNativeFunc *nf = AS_NATIVE_FN(*fn_val);
                     result = nf->fn(args, argc, state, nf->udata);
                 } else if (IS_FUNCTION(*fn_val)) {
-                    result = bvm_call_function(AS_FUNCTION(*fn_val),
-                                                    args, argc,
-                                                    instr->line, state);
+                    result = fig_bvm_call_function(AS_FUNCTION(*fn_val),
+                                                        args, argc,
+                                                        instr->line, state);
                 } else {
                     fig_runtime_error(state, instr->line,
                         "'%s' is not callable", method_name);
@@ -1457,7 +1456,7 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
             FigValue fn_val = *fn_ptr;
             FigValue result;
             if (IS_FUNCTION(fn_val)) {
-                result = bvm_call_function(AS_FUNCTION(fn_val), args, argc, instr->line, state);
+                result = fig_bvm_call_function(AS_FUNCTION(fn_val), args, argc, instr->line, state);
             } else if (IS_NATIVE_FN(fn_val)) {
                 FigNativeFunc *nf = AS_NATIVE_FN(fn_val);
                 result = nf->fn(args, argc, state, nf->udata);
@@ -1553,7 +1552,7 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
             if (IS_OBJECT(obj_val)) {
                 FigValue *fn_val = fig_object_get(AS_OBJECT(obj_val), method_name);
                 if (fn_val && IS_FUNCTION(*fn_val))
-                    result = bvm_call_function(AS_FUNCTION(*fn_val), args, argc, instr->line, state);
+                    result = fig_bvm_call_function(AS_FUNCTION(*fn_val), args, argc, instr->line, state);
                 else if (fn_val && IS_NATIVE_FN(*fn_val)) {
                     FigNativeFunc *nf = AS_NATIVE_FN(*fn_val);
                     result = nf->fn(args, argc, state, nf->udata);
@@ -1672,8 +1671,8 @@ static int bvm_exec(FigNode *node, FigState *state) {
     return r;
 }
 
-static FigValue bvm_call_function(FigFunction *fn, FigValue *args, int argc,
-                                   int line, FigState *state) {
+FigValue fig_bvm_call_function(FigFunction *fn, FigValue *args, int argc,
+                               int line, FigState *state) {
     int param_limit = fn->has_rest ? fn->param_count - 1 : fn->param_count;
     int required = 0;
     for (int i = 0; i < param_limit; i++) {
@@ -1695,11 +1694,20 @@ static FigValue bvm_call_function(FigFunction *fn, FigValue *args, int argc,
     }
 
     int scope_mark = state->var_count;
+    int saved_depth = state->scope_depth;
     fig_state_push_scope(state);
 
+    /* Load captures — prefer live value from enclosing scope */
     for (int i = 0; i < fn->capture_count; i++) {
+        FigValue cap_val = fn->captures[i].value;
+        for (int j = scope_mark - 1; j >= 0; j--) {
+            if (strcmp(state->vars[j].name, fn->captures[i].name) == 0) {
+                cap_val = state->vars[j].value;
+                break;
+            }
+        }
         fig_state_declare(state, fn->captures[i].name,
-                          fig_value_copy(fn->captures[i].value));
+                          fig_value_copy(cap_val));
     }
 
     for (int i = 0; i < param_limit; i++) {
@@ -1734,13 +1742,27 @@ static FigValue bvm_call_function(FigFunction *fn, FigValue *args, int argc,
         result = fig_null();
     }
 
+    /* Write back captures from function scope (before popping) */
     for (int i = 0; i < fn->capture_count; i++) {
+        FigValue updated = fig_value_copy(state->vars[scope_mark + i].value);
         fig_value_free(&fn->captures[i].value);
-        fn->captures[i].value =
-            fig_value_copy(state->vars[scope_mark + i].value);
+        fn->captures[i].value = fig_value_copy(updated);
+        /* Write back to original variable in enclosing scope */
+        for (int j = scope_mark - 1; j >= 0; j--) {
+            if (strcmp(state->vars[j].name, fn->captures[i].name) == 0) {
+                fig_value_free(&state->vars[j].value);
+                state->vars[j].value = fig_value_copy(updated);
+                break;
+            }
+        }
+        fig_value_free(&updated);
     }
 
-    fig_state_pop_scope(state);
+    /* Pop all scopes (handles leaked scopes from early OP_RETURN) */
+    while (state->scope_depth > saved_depth) {
+        fig_state_pop_scope(state);
+    }
+
     return result;
 }
 

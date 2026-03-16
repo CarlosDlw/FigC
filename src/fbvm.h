@@ -15,4 +15,8 @@
 ** OP_RETURN stores its value in state->return_value. */
 int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result);
 
+/* Call a user-defined function via bytecode */
+FigValue fig_bvm_call_function(FigFunction *fn, FigValue *args, int argc,
+                                int line, FigState *state);
+
 #endif

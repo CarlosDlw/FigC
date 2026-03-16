@@ -25,7 +25,9 @@
 #include "fmodlib_socket.h"
 #include "fparser.h"
 #include "fcheck.h"
-#include "fvm.h"
+#include "fbvm.h"
+#include "fchunk.h"
+#include "fcompiler.h"
 #include "fmem.h"
 #include "fregistry.h"
 
@@ -319,7 +321,19 @@ FigValue fig_module_load_file(const char *rel_path, const char *importer_file,
         }
     }
 
-    int result = fig_execute(program, &mod_state, source, canonical);
+    FigChunk chunk;
+    if (fig_compile(program, &chunk) != 0) {
+        fig_state_free(&mod_state);
+        fig_node_free(program);
+        fig_free(source);
+        state->had_error = 1;
+        entry->loading = 0;
+        return fig_null();
+    }
+    mod_state.source = source;
+    mod_state.filename = canonical;
+    int result = fig_bvm_execute(&chunk, &mod_state, NULL);
+    fig_chunk_free(&chunk);
     if (result != 0) {
         fig_state_free(&mod_state);
         fig_node_free(program);

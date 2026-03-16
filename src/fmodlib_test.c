@@ -8,7 +8,7 @@
 */
 
 #include "fmodlib_test.h"
-#include "fvm.h"
+#include "fbvm.h"
 #include "fmem.h"
 #include "ferror.h"
 
@@ -79,33 +79,16 @@ static void run_hook_list(FigValue *hooks, int count, FigState *state) {
     for (int i = 0; i < count; i++) {
         if (!IS_FUNCTION(hooks[i])) continue;
         FigFunction *fn = AS_FUNCTION(hooks[i]);
-
-        fig_state_push_scope(state);
-        /* Load captures */
-        for (int j = 0; j < fn->capture_count; j++) {
-            fig_state_declare(state, fn->captures[j].name,
-                              fig_value_copy(fn->captures[j].value));
-        }
-        fig_value_free(&state->return_value);
-        state->return_value = fig_null();
-        fig_exec_statement(fn->body, state);
-        fig_state_pop_scope(state);
+        FigValue r = fig_bvm_call_function(fn, NULL, 0, 0, state);
+        fig_value_free(&r);
     }
 }
 
 static void run_test_fn(FigValue *fn_val, FigState *state) {
     if (!IS_FUNCTION(*fn_val)) return;
     FigFunction *fn = AS_FUNCTION(*fn_val);
-
-    fig_state_push_scope(state);
-    for (int j = 0; j < fn->capture_count; j++) {
-        fig_state_declare(state, fn->captures[j].name,
-                          fig_value_copy(fn->captures[j].value));
-    }
-    fig_value_free(&state->return_value);
-    state->return_value = fig_null();
-    fig_exec_statement(fn->body, state);
-    fig_state_pop_scope(state);
+    FigValue r = fig_bvm_call_function(fn, NULL, 0, 0, state);
+    fig_value_free(&r);
 }
 
 static void add_entry(const char *name, const char *group,

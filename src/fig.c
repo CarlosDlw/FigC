@@ -5,7 +5,6 @@
 #include "figconf.h"
 #include "fparser.h"
 #include "fcheck.h"
-#include "fvm.h"
 #include "fstate.h"
 #include "fmem.h"
 #include "fmodlib_test.h"
@@ -45,69 +44,6 @@ static char *fig_read_file(const char *path) {
     buf[read] = '\0';
     fclose(f);
     return buf;
-}
-
-static int run_source(const char *source, const char *filename) {
-    FigParser parser;
-    FigNode *program = fig_parse(source, filename, &parser);
-
-    if (parser.had_error) {
-        fig_node_free(program);
-        return 1;
-    }
-
-    CheckResult cr = fig_check_ex(program, source, filename);
-    if (cr.errors > 0) {
-        fig_node_free(program);
-        return 1;
-    }
-
-    FigState state;
-    fig_state_init(&state);
-
-    /* Inject __pkg_dir: search upward for fig.toml to find project root */
-    {
-        char pkg_dir[PATH_MAX];
-        int found = 0;
-        if (filename) {
-            char tmp[PATH_MAX];
-            snprintf(tmp, sizeof(tmp), "%s", filename);
-            char *dir = dirname(tmp);
-            char search[PATH_MAX - 16];
-            snprintf(search, sizeof(search), "%s", dir);
-            while (1) {
-                char toml[PATH_MAX];
-                snprintf(toml, sizeof(toml), "%s/fig.toml", search);
-                if (access(toml, F_OK) == 0) {
-                    realpath(search, pkg_dir);
-                    found = 1;
-                    break;
-                }
-                char *sl = strrchr(search, '/');
-                if (!sl) break;
-                *sl = '\0';
-            }
-            if (!found) {
-                realpath(dir, pkg_dir);
-                found = 1;
-            }
-        }
-        if (!found) {
-            getcwd(pkg_dir, sizeof(pkg_dir));
-        }
-        fig_state_declare(&state, "__pkg_dir", fig_string(pkg_dir));
-    }
-
-    fig_arena_init();
-    int result = fig_execute(program, &state, source, filename);
-
-    fig_state_free(&state);
-    fig_node_free(program);
-    fig_module_cache_free();
-    fig_intern_free_all();
-    fig_pool_free_all();
-    fig_arena_free();
-    return result;
 }
 
 static int run_source_bytecode(const char *source, const char *filename) {
@@ -178,14 +114,6 @@ static int run_source_bytecode(const char *source, const char *filename) {
     fig_intern_free_all();
     fig_pool_free_all();
     fig_arena_free();
-    return result;
-}
-
-static int run_file(const char *path) {
-    char *source = fig_read_file(path);
-    if (!source) return 1;
-    int result = run_source(source, path);
-    fig_free(source);
     return result;
 }
 
@@ -1179,8 +1107,7 @@ static int cmd_task_run(const char *name) {
 static void print_usage(void) {
     fprintf(stderr, "%s\n", FIG_VERSION);
     fprintf(stderr, "usage:\n");
-    fprintf(stderr, "  fig run <script.fig>        run a script (bytecode VM)\n");
-    fprintf(stderr, "  fig run <script.fig> -tw    run a script (tree-walk VM)\n");
+    fprintf(stderr, "  fig run <script.fig>        run a script\n");
     fprintf(stderr, "  fig run                     run project (reads fig.toml)\n");
     fprintf(stderr, "  fig init [path]             initialize a new project\n");
     fprintf(stderr, "  fig test                    run tests\n");
@@ -1211,17 +1138,12 @@ int main(int argc, char **argv) {
     const char *cmd = argv[1];
 
     if (strcmp(cmd, "run") == 0) {
-        int tree_walk = 0;
         const char *file = NULL;
         for (int i = 2; i < argc; i++) {
-            if (strcmp(argv[i], "--tree-walk") == 0 || strcmp(argv[i], "-tw") == 0) {
-                tree_walk = 1;
-            } else {
-                file = argv[i];
-            }
+            file = argv[i];
         }
         if (file) {
-            return tree_walk ? run_file(file) : run_file_bytecode(file);
+            return run_file_bytecode(file);
         }
         return cmd_run_project();
     }

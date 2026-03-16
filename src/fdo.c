@@ -5,7 +5,7 @@
 #include "fdo.h"
 #include "fcorolib.h"
 #include "fstate.h"
-#include "fvm.h"
+#include "fbvm.h"
 #include "fmem.h"
 
 /* ---- Time ---- */
@@ -153,34 +153,17 @@ static void async_fn_entry(void) {
     FigState *task_state = f->task_state;
     FigFunction *fn = f->fn;
 
-    /* Push scope and bind parameters */
-    fig_state_push_scope(task_state);
-    for (int i = 0; i < fn->param_count; i++) {
-        FigValue arg = (i < f->argc) ? fig_value_copy(f->args[i]) : fig_null();
-        fig_state_declare(task_state, fn->param_names[i], arg);
-    }
-
-    /* Restore captures */
-    for (int i = 0; i < fn->capture_count; i++) {
-        fig_state_declare(task_state, fn->captures[i].name,
-                          fig_value_copy(fn->captures[i].value));
-    }
-
-    /* Execute the function body */
-    fig_value_free(&task_state->return_value);
-    task_state->return_value = fig_null();
-    int status = fig_exec_statement(fn->body, task_state);
-    (void)status;
+    /* Execute the function via bytecode */
+    FigValue result = fig_bvm_call_function(fn, f->args, f->argc, 0, task_state);
 
     if (task_state->had_error) {
         f->state = FUTURE_REJECTED;
         f->value = fig_string("async function error");
+        fig_value_free(&result);
     } else {
         f->state = FUTURE_RESOLVED;
-        f->value = fig_value_copy(task_state->return_value);
+        f->value = result;
     }
-
-    fig_state_pop_scope(task_state);
 
     /* Mark coroutine as dead and return to scheduler */
     f->coro->state = CORO_DEAD;

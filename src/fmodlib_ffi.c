@@ -16,7 +16,7 @@
 #include "fmodlib_ffi.h"
 #include "fmem.h"
 #include "ferror.h"
-#include "ffunc.h"
+#include "fbvm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1263,8 +1263,8 @@ static void ffi_callback_trampoline(ffi_cif *cif, void *ret,
     }
 
     /* Call the FigC function */
-    FigValue result = fig_call_function_args(ctx->fn, fig_args, ctx->nargs,
-                                              0, ctx->state);
+    FigValue result = fig_bvm_call_function(ctx->fn, fig_args, ctx->nargs,
+                                             0, ctx->state);
 
     /* Convert result back to C */
     ffi_type *rtype = cif->rtype;

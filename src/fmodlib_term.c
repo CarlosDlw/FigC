@@ -6,7 +6,7 @@
 */
 
 #include "fmodlib_term.h"
-#include "fvm.h"
+#include "fbvm.h"
 #include "fmem.h"
 #include "ferror.h"
 
@@ -51,28 +51,7 @@ static int s_frame_started = 0;
 
 static FigValue call_callback(FigFunction *fn, FigValue *args, int argc,
                                FigState *state) {
-    fig_state_push_scope(state);
-    for (int i = 0; i < fn->capture_count; i++)
-        fig_state_declare(state, fn->captures[i].name,
-                          fig_value_copy(fn->captures[i].value));
-    for (int i = 0; i < fn->param_count && i < argc; i++)
-        fig_state_declare(state, fn->param_names[i], fig_value_copy(args[i]));
-    for (int i = argc; i < fn->param_count; i++)
-        fig_state_declare(state, fn->param_names[i], fig_null());
-
-    fig_value_free(&state->return_value);
-    state->return_value = fig_null();
-    int exec_result = fig_exec_statement(fn->body, state);
-
-    FigValue result;
-    if (exec_result == FIG_EXEC_RETURN) {
-        result = state->return_value;
-        state->return_value = fig_null();
-    } else {
-        result = fig_null();
-    }
-    fig_state_pop_scope(state);
-    return result;
+    return fig_bvm_call_function(fn, args, argc, 0, state);
 }
 
 /* Map a color name to an ANSI foreground code (30-37, 90-97). Returns -1 on failure. */

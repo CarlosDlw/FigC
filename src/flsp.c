@@ -728,6 +728,12 @@ static const char *fig_keywords[] = {
 
 /* ---- User symbol helpers for completion ---- */
 
+/* Check if a docstring contains @hide */
+static int has_hide_tag(const char *doc) {
+    if (!doc) return 0;
+    return strstr(doc, "@hide") != NULL;
+}
+
 /* Add top-level user symbols (variables, functions, structs, enums) */
 static void collect_user_completions(FigNode *node, Buf *b, int *first,
                                      const char *prefix) {
@@ -741,6 +747,7 @@ static void collect_user_completions(FigNode *node, Buf *b, int *first,
             case NODE_LET: {
                 const char *n = s->as.let.name;
                 if (!n) break;
+                if (has_hide_tag(s->as.let.docstring)) break;
                 if (prefix[0] && strncmp(n, prefix, strlen(prefix)) != 0) break;
                 if (!*first) buf_cat(b, ",");
                 *first = 0;
@@ -753,6 +760,7 @@ static void collect_user_completions(FigNode *node, Buf *b, int *first,
             case NODE_ASYNC_FN: {
                 const char *n = s->as.fn.name;
                 if (!n) break;
+                if (has_hide_tag(s->as.fn.docstring)) break;
                 if (prefix[0] && strncmp(n, prefix, strlen(prefix)) != 0) break;
                 if (!*first) buf_cat(b, ",");
                 *first = 0;
@@ -872,6 +880,7 @@ static void emit_struct_members(FigNode *sd, const char *prefix,
         const char *mn = m->as.fn.name;
         if (!mn) continue;
         if (strcmp(mn, "init") == 0) continue; /* hide constructor */
+        if (has_hide_tag(m->as.fn.docstring)) continue;
         if (prefix[0] && strncmp(mn, prefix, strlen(prefix)) != 0)
             continue;
         if (!*first) buf_cat(b, ",");

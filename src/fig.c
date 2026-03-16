@@ -17,6 +17,9 @@
 #include "fintern.h"
 #include "farena.h"
 #include "fpool.h"
+#include "fchunk.h"
+#include "fcompiler.h"
+#include "fbvm.h"
 
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -107,10 +110,89 @@ static int run_source(const char *source, const char *filename) {
     return result;
 }
 
+static int run_source_bytecode(const char *source, const char *filename) {
+    FigParser parser;
+    FigNode *program = fig_parse(source, filename, &parser);
+
+    if (parser.had_error) {
+        fig_node_free(program);
+        return 1;
+    }
+
+    CheckResult cr = fig_check_ex(program, source, filename);
+    if (cr.errors > 0) {
+        fig_node_free(program);
+        return 1;
+    }
+
+    FigChunk chunk;
+    if (fig_compile(program, &chunk) != 0) {
+        fig_node_free(program);
+        return 1;
+    }
+
+    FigState state;
+    fig_state_init(&state);
+    state.source = source;
+    state.filename = filename;
+
+    /* Inject __pkg_dir: search upward for fig.toml to find project root */
+    {
+        char pkg_dir[PATH_MAX];
+        int found = 0;
+        if (filename) {
+            char tmp[PATH_MAX];
+            snprintf(tmp, sizeof(tmp), "%s", filename);
+            char *dir = dirname(tmp);
+            char search[PATH_MAX - 16];
+            snprintf(search, sizeof(search), "%s", dir);
+            while (1) {
+                char toml[PATH_MAX];
+                snprintf(toml, sizeof(toml), "%s/fig.toml", search);
+                if (access(toml, F_OK) == 0) {
+                    realpath(search, pkg_dir);
+                    found = 1;
+                    break;
+                }
+                char *sl = strrchr(search, '/');
+                if (!sl) break;
+                *sl = '\0';
+            }
+            if (!found) {
+                realpath(dir, pkg_dir);
+                found = 1;
+            }
+        }
+        if (!found) {
+            getcwd(pkg_dir, sizeof(pkg_dir));
+        }
+        fig_state_declare(&state, "__pkg_dir", fig_string(pkg_dir));
+    }
+
+    fig_arena_init();
+    int result = fig_bvm_execute(&chunk, &state, NULL);
+
+    fig_state_free(&state);
+    fig_chunk_free(&chunk);
+    fig_node_free(program);
+    fig_intern_free_all();
+    fig_pool_free_all();
+    fig_arena_free();
+    return result;
+}
+
 static int run_file(const char *path) {
     char *source = fig_read_file(path);
     if (!source) return 1;
     int result = run_source(source, path);
+    fig_free(source);
+    return result;
+}
+
+static int run_file_bytecode(const char *path) {
+    char *source = fig_read_file(path);
+    if (!source) return 1;
+    int result = run_source_bytecode(source, path);
     fig_free(source);
     return result;
 }
@@ -163,7 +245,7 @@ static int cmd_run_project(void) {
         fprintf(stderr, "fig: could not find 'main' in fig.toml\n");
         return 1;
     }
-    int result = run_file(main_path);
+    int result = run_file_bytecode(main_path);
     fig_free(main_path);
     return result;
 }
@@ -278,8 +360,18 @@ static int run_test_file(const char *path) {
         fig_free(source);
         return 1;
     }
+
+    FigChunk chunk;
+    if (fig_compile(program, &chunk) != 0) {
+        fig_node_free(program);
+        fig_free(source);
+        return 1;
+    }
+
     FigState state;
     fig_state_init(&state);
+    state.source = source;
+    state.filename = path;
 
     /* Inject __pkg_dir */
     {
@@ -315,10 +407,11 @@ static int run_test_file(const char *path) {
     }
 
     fig_arena_init();
-    fig_execute(program, &state, source, path);
+    fig_bvm_execute(&chunk, &state, NULL);
     figtest_run_and_summarize(&state);
     figtest_cleanup();
     fig_state_free(&state);
+    fig_chunk_free(&chunk);
     fig_node_free(program);
     fig_module_cache_free();
     fig_intern_free_all();
@@ -1086,20 +1179,21 @@ static int cmd_task_run(const char *name) {
 static void print_usage(void) {
     fprintf(stderr, "%s\n", FIG_VERSION);
     fprintf(stderr, "usage:\n");
-    fprintf(stderr, "  fig run <script.fig>   run a script\n");
-    fprintf(stderr, "  fig run                run project (reads fig.toml)\n");
-    fprintf(stderr, "  fig init [path]        initialize a new project\n");
-    fprintf(stderr, "  fig test               run tests\n");
-    fprintf(stderr, "  fig check <script.fig> check a script for errors\n");
-    fprintf(stderr, "  fig install <user/pkg> install a package from GitHub\n");
-    fprintf(stderr, "  fig remove <user/pkg>  remove an installed package\n");
-    fprintf(stderr, "  fig list               list installed packages\n");
-    fprintf(stderr, "  fig list .             list project dependencies\n");
-    fprintf(stderr, "  fig register .         register current project locally\n");
-    fprintf(stderr, "  fig update <user/pkg>  update a package from GitHub\n");
-    fprintf(stderr, "  fig tasks              list project tasks\n");
-    fprintf(stderr, "  fig task <name>        run a project task\n");
-    fprintf(stderr, "  fig lsp                start the LSP server\n");
+    fprintf(stderr, "  fig run <script.fig>        run a script (bytecode VM)\n");
+    fprintf(stderr, "  fig run <script.fig> -tw    run a script (tree-walk VM)\n");
+    fprintf(stderr, "  fig run                     run project (reads fig.toml)\n");
+    fprintf(stderr, "  fig init [path]             initialize a new project\n");
+    fprintf(stderr, "  fig test                    run tests\n");
+    fprintf(stderr, "  fig check <script.fig>      check a script for errors\n");
+    fprintf(stderr, "  fig install <user/pkg>      install a package from GitHub\n");
+    fprintf(stderr, "  fig remove <user/pkg>       remove an installed package\n");
+    fprintf(stderr, "  fig list                    list installed packages\n");
+    fprintf(stderr, "  fig list .                  list project dependencies\n");
+    fprintf(stderr, "  fig register .              register current project locally\n");
+    fprintf(stderr, "  fig update <user/pkg>       update a package from GitHub\n");
+    fprintf(stderr, "  fig tasks                   list project tasks\n");
+    fprintf(stderr, "  fig task <name>             run a project task\n");
+    fprintf(stderr, "  fig lsp                     start the LSP server\n");
 }
 
 
@@ -1117,8 +1211,18 @@ int main(int argc, char **argv) {
     const char *cmd = argv[1];
 
     if (strcmp(cmd, "run") == 0) {
-        if (argc >= 3)
-            return run_file(argv[2]);
+        int tree_walk = 0;
+        const char *file = NULL;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--tree-walk") == 0 || strcmp(argv[i], "-tw") == 0) {
+                tree_walk = 1;
+            } else {
+                file = argv[i];
+            }
+        }
+        if (file) {
+            return tree_walk ? run_file(file) : run_file_bytecode(file);
+        }
         return cmd_run_project();
     }
 

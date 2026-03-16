@@ -425,7 +425,7 @@ static FigValue json_parse_value(JsonParser *p) {
             if (p->pos < p->len && p->src[p->pos] == ':') p->pos++;
             FigValue val = json_parse_value(p);
             fig_object_set(obj, AS_STRING(key), val);
-            fig_free(AS_STRING(key));
+            fig_value_free(&key);
             json_skip_ws(p);
             if (p->pos < p->len && p->src[p->pos] == ',') { p->pos++; continue; }
             break;

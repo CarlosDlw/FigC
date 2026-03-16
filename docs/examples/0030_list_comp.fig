@@ -1,0 +1,18 @@
+let x = [x|x in range(10)]
+print(x)
+
+let z = [x * x | x in range(5)]
+print(z)
+
+let n = [x | x in range(20) | x % 2 == 0]
+print(n)
+
+
+fn square(x) {
+    return x * x
+}
+
+let s = [square(x) | x in range(5)]
+print(s)
+
+print([[x | x in range(3) ] | _ in range(4)])

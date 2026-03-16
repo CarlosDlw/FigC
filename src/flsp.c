@@ -1575,6 +1575,21 @@ static void handle_completion(const char *msg, int id) {
         /* User-defined symbols */
         if (program)
             collect_user_completions(program, &b, &first, prefix);
+
+        /* Imported builtin modules as identifiers */
+        if (program) {
+            int mod_count;
+            const char *const *modules = fig_get_valid_modules(&mod_count);
+            for (int i = 0; i < mod_count; i++) {
+                if (!is_module_imported(program, modules[i])) continue;
+                if (prefix[0] &&
+                    strncmp(modules[i], prefix, strlen(prefix)) != 0)
+                    continue;
+                if (!first) buf_cat(&b, ",");
+                first = 0;
+                buf_printf(&b, "{\"label\":\"%s\",\"kind\":9}", modules[i]);
+            }
+        }
     }
 
     fig_node_free(program);

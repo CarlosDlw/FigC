@@ -361,14 +361,12 @@ static FigValue jp_parse_object(JsonParser *jp) {
         if (jp->pos >= jp->len || jp->src[jp->pos] != ':') {
             fig_runtime_error(jp->state, 0,
                 "json.parse: expected ':' after key");
-            fig_free(AS_STRING(key_val));
             return fig_object(obj);
         }
         jp->pos++; /* skip : */
 
         FigValue val = jp_parse_value(jp);
         fig_object_set(obj, key, val);
-        fig_free(AS_STRING(key_val));
 
         jp_skip_ws(jp);
         if (jp->pos >= jp->len) break;

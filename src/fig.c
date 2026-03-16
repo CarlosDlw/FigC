@@ -280,11 +280,50 @@ static int run_test_file(const char *path) {
     }
     FigState state;
     fig_state_init(&state);
+
+    /* Inject __pkg_dir */
+    {
+        char pkg_dir[PATH_MAX];
+        int found = 0;
+        if (path) {
+            char tmp[PATH_MAX];
+            snprintf(tmp, sizeof(tmp), "%s", path);
+            char *dir = dirname(tmp);
+            char search[PATH_MAX - 16];
+            snprintf(search, sizeof(search), "%s", dir);
+            while (1) {
+                char toml[PATH_MAX];
+                snprintf(toml, sizeof(toml), "%s/fig.toml", search);
+                if (access(toml, F_OK) == 0) {
+                    realpath(search, pkg_dir);
+                    found = 1;
+                    break;
+                }
+                char *sl = strrchr(search, '/');
+                if (!sl) break;
+                *sl = '\0';
+            }
+            if (!found) {
+                realpath(dir, pkg_dir);
+                found = 1;
+            }
+        }
+        if (!found) {
+            getcwd(pkg_dir, sizeof(pkg_dir));
+        }
+        fig_state_declare(&state, "__pkg_dir", fig_string(pkg_dir));
+    }
+
+    fig_arena_init();
     fig_execute(program, &state, source, path);
     figtest_run_and_summarize(&state);
     figtest_cleanup();
     fig_state_free(&state);
     fig_node_free(program);
+    fig_module_cache_free();
+    fig_intern_free_all();
+    fig_pool_free_all();
+    fig_arena_free();
     fig_free(source);
     return 0;
 }
@@ -318,7 +357,7 @@ static void scan_dir_recursive(const char *dir, char **files, int *count) {
     closedir(d);
 }
 
-static int cmd_test_discover(void) {
+static int cmd_test_discover(int verbose) {
     char *files[MAX_TEST_FILES];
     int count = 0;
 
@@ -367,10 +406,20 @@ static int cmd_test_discover(void) {
 
     int had_failure = 0;
     for (int i = 0; i < count; i++) {
-        printf("\033[1m%s\033[0m\n", files[i]);
+        if (verbose) {
+            printf("\033[1m%s\033[0m\n", files[i]);
+            figtest_set_verbose(1);
+        } else {
+            /* Extract basename for compact output */
+            const char *base = strrchr(files[i], '/');
+            base = base ? base + 1 : files[i];
+            printf("%s: ", base);
+            figtest_set_verbose(0);
+        }
         if (run_test_file(files[i]) != 0) had_failure = 1;
         fig_free(files[i]);
     }
+    figtest_set_verbose(1);
     return had_failure ? 1 : 0;
 }
 
@@ -1079,11 +1128,20 @@ int main(int argc, char **argv) {
     }
 
     if (strcmp(cmd, "test") == 0) {
-        const char *path = (argc >= 3) ? argv[2] : NULL;
+        const char *path = NULL;
+        int verbose = 0;
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--verbose") == 0 || strcmp(argv[i], "-v") == 0) {
+                verbose = 1;
+            } else {
+                path = argv[i];
+            }
+        }
         if (path) {
+            figtest_set_verbose(1);
             return run_test_file(path);
         }
-        return cmd_test_discover();
+        return cmd_test_discover(verbose);
     }
 
     if (strcmp(cmd, "check") == 0) {

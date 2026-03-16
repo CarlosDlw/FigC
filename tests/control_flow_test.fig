@@ -1,0 +1,225 @@
+use figtest
+use arrays
+
+fn classify(x) {
+    if (x > 0) {
+        return "positive"
+    } elif (x == 0) {
+        return "zero"
+    } else {
+        return "negative"
+    }
+}
+
+fn grade(score) {
+    return match score {
+        10 => "perfect"
+        9 => "great"
+        7, 8 => "good"
+        5, 6 => "ok"
+        _ => "fail"
+    }
+}
+
+figtest.describe("if / elif / else", fn() {
+    figtest.test("if true branch", fn() {
+        figtest.assertEq(classify(5), "positive")
+    })
+
+    figtest.test("elif branch", fn() {
+        figtest.assertEq(classify(0), "zero")
+    })
+
+    figtest.test("else branch", fn() {
+        figtest.assertEq(classify(-3), "negative")
+    })
+
+    figtest.test("if as guard", fn() {
+        let result = "none"
+        if (1 == 1) {
+            result = "matched"
+        }
+        figtest.assertEq(result, "matched")
+    })
+})
+
+figtest.describe("match", fn() {
+    figtest.test("exact match", fn() {
+        figtest.assertEq(grade(10), "perfect")
+    })
+
+    figtest.test("multi-pattern match", fn() {
+        figtest.assertEq(grade(7), "good")
+        figtest.assertEq(grade(8), "good")
+    })
+
+    figtest.test("default match", fn() {
+        figtest.assertEq(grade(2), "fail")
+    })
+
+    figtest.test("match with strings", fn() {
+        let day = "mon"
+        let kind = match day {
+            "sat", "sun" => "weekend"
+            _ => "weekday"
+        }
+        figtest.assertEq(kind, "weekday")
+    })
+})
+
+figtest.describe("while loop", fn() {
+    figtest.test("basic while", fn() {
+        let i = 0
+        let sum = 0
+        while (i < 5) {
+            sum += i
+            i++
+        }
+        figtest.assertEq(sum, 10)
+    })
+
+    figtest.test("while with break", fn() {
+        let i = 0
+        while (i < 100) {
+            if (i == 5) {
+                break
+            }
+            i++
+        }
+        figtest.assertEq(i, 5)
+    })
+
+    figtest.test("while with continue", fn() {
+        let i = 0
+        let sum = 0
+        while (i < 10) {
+            i++
+            if (i % 2 == 0) {
+                continue
+            }
+            sum += i
+        }
+        figtest.assertEq(sum, 25)
+    })
+})
+
+figtest.describe("do-while loop", fn() {
+    figtest.test("runs at least once", fn() {
+        let count = 0
+        do {
+            count++
+        } while (count < 1)
+        figtest.assertEq(count, 1)
+    })
+
+    figtest.test("repeats until condition false", fn() {
+        let x = 0
+        do {
+            x++
+        } while (x < 5)
+        figtest.assertEq(x, 5)
+    })
+})
+
+figtest.describe("for loop", fn() {
+    figtest.test("classic for", fn() {
+        let sum = 0
+        for (let i = 1; i <= 5; i++) {
+            sum += i
+        }
+        figtest.assertEq(sum, 15)
+    })
+
+    figtest.test("for-in list", fn() {
+        let items = [10, 20, 30]
+        let sum = 0
+        for item in items {
+            sum += item
+        }
+        figtest.assertEq(sum, 60)
+    })
+
+    figtest.test("for-in range", fn() {
+        let sum = 0
+        for i in range(5) {
+            sum += i
+        }
+        figtest.assertEq(sum, 10)
+    })
+
+    figtest.test("for-in enumerate", fn() {
+        let names = ["a", "b", "c"]
+        let result = []
+        for i, v in enumerate(names) {
+            arrays.push(result, f"{i}:{v}")
+        }
+        figtest.assertEq(arrays.len(result), 3)
+        figtest.assertEq(result[0], "0:a")
+        figtest.assertEq(result[2], "2:c")
+    })
+
+    figtest.test("for with break", fn() {
+        let last = 0
+        for (let i = 0; i < 100; i++) {
+            last = i
+            if (i == 3) {
+                break
+            }
+        }
+        figtest.assertEq(last, 3)
+    })
+
+    figtest.test("for with continue", fn() {
+        let evens = []
+        for (let i = 0; i < 10; i++) {
+            if (i % 2 != 0) {
+                continue
+            }
+            arrays.push(evens, i)
+        }
+        figtest.assertEq(arrays.len(evens), 5)
+        figtest.assertEq(evens[0], 0)
+        figtest.assertEq(evens[4], 8)
+    })
+
+    figtest.test("nested for loops", fn() {
+        let count = 0
+        for (let i = 0; i < 3; i++) {
+            for (let j = 0; j < 3; j++) {
+                count++
+            }
+        }
+        figtest.assertEq(count, 9)
+    })
+})
+
+figtest.describe("destructuring", fn() {
+    figtest.test("list destructuring", fn() {
+        let [a, b, c] = [1, 2, 3]
+        figtest.assertEq(a, 1)
+        figtest.assertEq(b, 2)
+        figtest.assertEq(c, 3)
+    })
+
+    figtest.test("list destructuring with rest", fn() {
+        let [first, ...rest] = [1, 2, 3, 4, 5]
+        figtest.assertEq(first, 1)
+        figtest.assertEq(arrays.len(rest), 4)
+        figtest.assertEq(rest[0], 2)
+    })
+
+    figtest.test("object destructuring", fn() {
+        let {name, age} = {name: "Alice", age: 30}
+        figtest.assertEq(name, "Alice")
+        figtest.assertEq(age, 30)
+    })
+
+    figtest.test("object destructuring with rest", fn() {
+        let {name, ...extras} = {name: "Fig", version: 1, fast: true}
+        figtest.assertEq(name, "Fig")
+        figtest.assertEq(extras.version, 1)
+        figtest.assertEq(extras.fast, true)
+    })
+})
+
+figtest.summary()

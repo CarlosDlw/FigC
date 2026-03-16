@@ -1,0 +1,144 @@
+use figtest
+use arrays
+
+figtest.describe("list slicing with step", fn() {
+    figtest.test("every other element [::2]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[::2]
+        figtest.assertEq(arrays.len(r), 5)
+        figtest.assertEq(r[0], 0)
+        figtest.assertEq(r[1], 2)
+        figtest.assertEq(r[4], 8)
+    })
+
+    figtest.test("odd indices [1::2]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[1::2]
+        figtest.assertEq(arrays.len(r), 5)
+        figtest.assertEq(r[0], 1)
+        figtest.assertEq(r[4], 9)
+    })
+
+    figtest.test("range with step [1:6:2]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[1:6:2]
+        figtest.assertEq(arrays.len(r), 3)
+        figtest.assertEq(r[0], 1)
+        figtest.assertEq(r[1], 3)
+        figtest.assertEq(r[2], 5)
+    })
+})
+
+figtest.describe("negative slicing", fn() {
+    figtest.test("last three [-3:]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[-3:]
+        figtest.assertEq(arrays.len(r), 3)
+        figtest.assertEq(r[0], 7)
+        figtest.assertEq(r[2], 9)
+    })
+
+    figtest.test("exclude last two [:-2]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[:-2]
+        figtest.assertEq(arrays.len(r), 8)
+        figtest.assertEq(r[7], 7)
+    })
+
+    figtest.test("negative range [-5:-2]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[-5:-2]
+        figtest.assertEq(arrays.len(r), 3)
+        figtest.assertEq(r[0], 5)
+        figtest.assertEq(r[2], 7)
+    })
+})
+
+figtest.describe("reverse slicing", fn() {
+    figtest.test("full reverse [::-1]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[::-1]
+        figtest.assertEq(arrays.len(r), 10)
+        figtest.assertEq(r[0], 9)
+        figtest.assertEq(r[9], 0)
+    })
+
+    figtest.test("reverse step 2 [::-2]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[::-2]
+        figtest.assertEq(arrays.len(r), 5)
+        figtest.assertEq(r[0], 9)
+        figtest.assertEq(r[4], 1)
+    })
+
+    figtest.test("reverse range [7:2:-1]", fn() {
+        let c = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        let r = c[7:2:-1]
+        figtest.assertEq(arrays.len(r), 5)
+        figtest.assertEq(r[0], 7)
+        figtest.assertEq(r[4], 3)
+    })
+})
+
+figtest.describe("negative index assignment", fn() {
+    figtest.test("assign to last element", fn() {
+        let b = [1, 2, 3, 4, 5]
+        b[-1] = 99
+        figtest.assertEq(b[4], 99)
+    })
+
+    figtest.test("assign to third from end", fn() {
+        let b = [1, 2, 3, 4, 5]
+        b[-3] = 77
+        figtest.assertEq(b[2], 77)
+    })
+})
+
+figtest.describe("string slicing advanced", fn() {
+    figtest.test("string step [::2]", fn() {
+        let w = "abcdefghij"
+        figtest.assertEq(w[::2], "acegi")
+    })
+
+    figtest.test("string reverse [::-1]", fn() {
+        let w = "abcdefghij"
+        figtest.assertEq(w[::-1], "jihgfedcba")
+    })
+
+    figtest.test("string negative start [-3:]", fn() {
+        let w = "abcdefghij"
+        figtest.assertEq(w[-3:], "hij")
+    })
+
+    figtest.test("string negative end [:-2]", fn() {
+        let w = "abcdefghij"
+        figtest.assertEq(w[:-2], "abcdefgh")
+    })
+})
+
+figtest.describe("edge cases", fn() {
+    figtest.test("empty slice [0:0]", fn() {
+        let d = [1, 2, 3]
+        let r = d[0:0]
+        figtest.assertEq(arrays.len(r), 0)
+    })
+
+    figtest.test("out of range slice [5:10]", fn() {
+        let d = [1, 2, 3]
+        let r = d[5:10]
+        figtest.assertEq(arrays.len(r), 0)
+    })
+
+    figtest.test("large step [::100]", fn() {
+        let d = [1, 2, 3]
+        let r = d[::100]
+        figtest.assertEq(arrays.len(r), 1)
+        figtest.assertEq(r[0], 1)
+    })
+
+    figtest.test("empty list slicing", fn() {
+        let empty = []
+        figtest.assertEq(arrays.len(empty[:]), 0)
+        figtest.assertEq(arrays.len(empty[::-1]), 0)
+    })
+})

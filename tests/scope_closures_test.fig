@@ -1,0 +1,107 @@
+use figtest
+
+figtest.describe("closure captures", fn() {
+    figtest.test("closure captures outer variable", fn() {
+        let x = 42
+        let get_x = fn() { return x }
+        figtest.assertEq(get_x(), 42)
+    })
+
+    figtest.test("closure captures mutable reference", fn() {
+        let count = 0
+        let increment = fn() { count = count + 1 }
+        increment()
+        increment()
+        figtest.assertEq(count, 2)
+    })
+
+    figtest.test("multiple closures share same variable", fn() {
+        let value = 0
+        let inc = fn() { value = value + 1 }
+        let get = fn() { return value }
+        inc()
+        inc()
+        inc()
+        figtest.assertEq(get(), 3)
+    })
+
+    figtest.test("closure factory creates independent closures", fn() {
+        let make_counter = fn() {
+            let n = 0
+            return fn() {
+                n = n + 1
+                return n
+            }
+        }
+        let c1 = make_counter()
+        let c2 = make_counter()
+        c1()
+        c1()
+        c1()
+        c2()
+        figtest.assertEq(c1(), 4)
+        figtest.assertEq(c2(), 2)
+    })
+})
+
+figtest.describe("short-circuit evaluation", fn() {
+    figtest.test("&& does not evaluate right side when left is false", fn() {
+        let called = false
+        let side_effect = fn() {
+            called = true
+            return true
+        }
+        false && side_effect()
+        figtest.assertEq(called, false)
+    })
+
+    figtest.test("|| does not evaluate right side when left is true", fn() {
+        let called = false
+        let side_effect = fn() {
+            called = true
+            return false
+        }
+        true || side_effect()
+        figtest.assertEq(called, false)
+    })
+
+    figtest.test("&& evaluates right side when left is true", fn() {
+        let called = false
+        let side_effect = fn() {
+            called = true
+            return true
+        }
+        true && side_effect()
+        figtest.assertEq(called, true)
+    })
+
+    figtest.test("|| evaluates right side when left is false", fn() {
+        let called = false
+        let side_effect = fn() {
+            called = true
+            return true
+        }
+        false || side_effect()
+        figtest.assertEq(called, true)
+    })
+})
+
+figtest.describe("block scope isolation", fn() {
+    figtest.test("for loop scope", fn() {
+        let sum = 0
+        for (let i = 0; i < 3; i++) {
+            let temp = i * 2
+            sum = sum + temp
+        }
+        figtest.assertEq(sum, 6)
+    })
+
+    figtest.test("if block scope", fn() {
+        let result = "before"
+        if (true || true) {
+            let inner = "inside"
+            result = inner
+        }
+        figtest.assertEq(result, "inside")
+    })
+})

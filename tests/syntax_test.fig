@@ -1,0 +1,138 @@
+use figtest
+use strings
+
+figtest.describe("let declarations", fn() {
+    figtest.test("simple assignment", fn() {
+        let x = 10
+        figtest.assertEq(x, 10)
+    })
+
+    figtest.test("uninitialized defaults to null", fn() {
+        let x = null
+        figtest.assertEq(x, null)
+    })
+
+    figtest.test("reassignment", fn() {
+        let x = 1
+        x = 2
+        figtest.assertEq(x, 2)
+    })
+
+    figtest.test("multiple declarations", fn() {
+        let a = 1
+        let b = 2
+        let c = 3
+        figtest.assertEq(a + b + c, 6)
+    })
+})
+
+figtest.describe("comments", fn() {
+    figtest.test("single line comment", fn() {
+        let x = 5 # this is a comment
+        figtest.assertEq(x, 5)
+    })
+
+    figtest.test("comment on its own line", fn() {
+        # this is a standalone comment
+        let x = 42
+        figtest.assertEq(x, 42)
+    })
+})
+
+figtest.describe("block scoping", fn() {
+    figtest.test("inner scope accesses outer", fn() {
+        let x = 1
+        let result = x + 1
+        figtest.assertEq(result, 2)
+    })
+
+    figtest.test("reassignment in scope", fn() {
+        let x = 1
+        x = 10
+        figtest.assertEq(x, 10)
+    })
+})
+
+figtest.describe("string literals", fn() {
+    figtest.test("double quotes", fn() {
+        let s = "hello"
+        figtest.assertEq(s, "hello")
+    })
+
+    figtest.test("single quotes", fn() {
+        let s = 'world'
+        figtest.assertEq(s, "world")
+    })
+
+    figtest.test("escape sequences", fn() {
+        let s = "line1\nline2"
+        figtest.assertEq(strings.len(s), 11)
+    })
+
+    figtest.test("f-string interpolation", fn() {
+        let name = "Fig"
+        let s = f"Hello {name}"
+        figtest.assertEq(s, "Hello Fig")
+    })
+
+    figtest.test("f-string with expression", fn() {
+        let s = f"{2 + 3}"
+        figtest.assertEq(s, "5")
+    })
+
+    figtest.test("string indexing", fn() {
+        let s = "abcde"
+        figtest.assertEq(s[0], "a")
+        figtest.assertEq(s[-1], "e")
+    })
+
+    figtest.test("string slicing", fn() {
+        let s = "abcde"
+        figtest.assertEq(s[1:3], "bc")
+    })
+})
+
+figtest.describe("numeric literals", fn() {
+    figtest.test("integer", fn() {
+        let x = 42
+        figtest.assertType(x, "int")
+        figtest.assertEq(x, 42)
+    })
+
+    figtest.test("negative integer", fn() {
+        let x = -5
+        figtest.assertEq(x, -5)
+    })
+
+    figtest.test("float", fn() {
+        let x = 3.14
+        figtest.assertType(x, "float")
+        figtest.assertNear(x, 3.14, 0.001)
+    })
+
+    figtest.test("scientific notation", fn() {
+        let x = 1e3
+        figtest.assertEq(x, 1000)
+    })
+})
+
+figtest.describe("boolean and null literals", fn() {
+    figtest.test("true", fn() {
+        let x = true
+        figtest.assertEq(x, true)
+        figtest.assertType(x, "bool")
+    })
+
+    figtest.test("false", fn() {
+        let x = false
+        figtest.assertEq(x, false)
+    })
+
+    figtest.test("null", fn() {
+        let x = null
+        figtest.assertEq(x, null)
+        figtest.assertType(x, "null")
+    })
+})
+
+figtest.summary()

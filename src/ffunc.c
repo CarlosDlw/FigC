@@ -341,10 +341,17 @@ FigValue fig_call_function(FigFunction *fn, FigNode *call_node,
     int scope_mark = state->var_count;
     fig_state_push_scope(state);
 
-    /* Load captures */
+    /* Load captures — prefer live value from enclosing scope */
     for (int i = 0; i < fn->capture_count; i++) {
+        FigValue cap_val = fn->captures[i].value;
+        for (int j = scope_mark - 1; j >= 0; j--) {
+            if (strcmp(state->vars[j].name, fn->captures[i].name) == 0) {
+                cap_val = state->vars[j].value;
+                break;
+            }
+        }
         fig_state_declare(state, fn->captures[i].name,
-                          fig_value_copy(fn->captures[i].value));
+                          fig_value_copy(cap_val));
     }
 
     /* Bind parameters */
@@ -386,9 +393,22 @@ FigValue fig_call_function(FigFunction *fn, FigNode *call_node,
     /* Write back captures */
     if (exec_result != FIG_EXEC_ERROR) {
         for (int i = 0; i < fn->capture_count; i++) {
+            FigValue updated = fig_value_copy(state->vars[scope_mark + i].value);
+
+            /* Update fn->captures for future calls */
             fig_value_free(&fn->captures[i].value);
-            fn->captures[i].value =
-                fig_value_copy(state->vars[scope_mark + i].value);
+            fn->captures[i].value = fig_value_copy(updated);
+
+            /* Write back to original variable in enclosing scope */
+            for (int j = scope_mark - 1; j >= 0; j--) {
+                if (strcmp(state->vars[j].name, fn->captures[i].name) == 0) {
+                    fig_value_free(&state->vars[j].value);
+                    state->vars[j].value = fig_value_copy(updated);
+                    break;
+                }
+            }
+
+            fig_value_free(&updated);
         }
     }
 

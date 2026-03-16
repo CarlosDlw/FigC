@@ -1,0 +1,253 @@
+use figtest
+use math
+
+figtest.describe("structs", fn() {
+    figtest.test("basic struct creation", fn() {
+        struct Point {
+            x = 0
+            y = 0
+        }
+        let p = Point()
+        figtest.assertEq(p.x, 0)
+        figtest.assertEq(p.y, 0)
+    })
+
+    figtest.test("struct fields default to null", fn() {
+        struct Item {
+            name
+            value
+        }
+        let item = Item()
+        figtest.assertEq(item.name, null)
+        figtest.assertEq(item.value, null)
+    })
+
+    figtest.test("struct with mixed defaults", fn() {
+        struct Config {
+            host = "localhost"
+            port = 8080
+            debug = false
+        }
+        let cfg = Config()
+        figtest.assertEq(cfg.host, "localhost")
+        figtest.assertEq(cfg.port, 8080)
+        figtest.assertEq(cfg.debug, false)
+    })
+
+    figtest.test("struct field assignment", fn() {
+        struct User {
+            name
+            age
+        }
+        let u = User()
+        u.name = "Alice"
+        u.age = 30
+        figtest.assertEq(u.name, "Alice")
+        figtest.assertEq(u.age, 30)
+    })
+
+    figtest.test("struct with init constructor", fn() {
+        struct Person {
+            name
+            age
+
+            fn init(name, age) {
+                this.name = name
+                this.age = age
+            }
+        }
+        let p = Person("Bob", 25)
+        figtest.assertEq(p.name, "Bob")
+        figtest.assertEq(p.age, 25)
+    })
+
+    figtest.test("struct methods", fn() {
+        struct Counter {
+            value = 0
+
+            fn increment() {
+                this.value = this.value + 1
+            }
+
+            fn get() {
+                return this.value
+            }
+        }
+        let c = Counter()
+        c.increment()
+        c.increment()
+        c.increment()
+        figtest.assertEq(c.get(), 3)
+    })
+
+    figtest.test("struct method with params", fn() {
+        struct Rect {
+            w = 0
+            h = 0
+
+            fn init(w, h) {
+                this.w = w
+                this.h = h
+            }
+
+            fn area() {
+                return this.w * this.h
+            }
+
+            fn scale(factor) {
+                this.w = this.w * factor
+                this.h = this.h * factor
+            }
+        }
+        let r = Rect(3, 4)
+        figtest.assertEq(r.area(), 12)
+        r.scale(2)
+        figtest.assertEq(r.area(), 48)
+    })
+
+    figtest.test("struct method using other struct", fn() {
+        struct Vec2 {
+            x = 0
+            y = 0
+
+            fn init(x, y) {
+                this.x = x
+                this.y = y
+            }
+
+            fn distance(other) {
+                let dx = this.x - other.x
+                let dy = this.y - other.y
+                return math.sqrt(dx * dx + dy * dy)
+            }
+        }
+        let a = Vec2(0, 0)
+        let b = Vec2(3, 4)
+        figtest.assertEq(a.distance(b), 5.0)
+    })
+
+    figtest.test("typeof struct def and instance", fn() {
+        struct Foo {
+            val = 0
+        }
+        let f = Foo()
+        figtest.assertEq(typeof(Foo), "struct_def")
+        figtest.assertEq(typeof(f), "instance")
+    })
+
+    figtest.test("multiple struct instances are independent", fn() {
+        struct Box {
+            size = 0
+        }
+        let a = Box()
+        let b = Box()
+        a.size = 10
+        b.size = 20
+        figtest.assertEq(a.size, 10)
+        figtest.assertEq(b.size, 20)
+    })
+
+    figtest.test("struct with method returning this", fn() {
+        struct Builder {
+            items = 0
+
+            fn add() {
+                this.items = this.items + 1
+                return this
+            }
+        }
+        let b = Builder()
+        b.add().add().add()
+        figtest.assertEq(b.items, 3)
+    })
+})
+
+figtest.describe("enums", fn() {
+    figtest.test("basic enum auto values", fn() {
+        enum Color {
+            Red,
+            Green,
+            Blue
+        }
+        figtest.assertEq(int(Color.Red), 0)
+        figtest.assertEq(int(Color.Green), 1)
+        figtest.assertEq(int(Color.Blue), 2)
+    })
+
+    figtest.test("enum typeof", fn() {
+        enum Dir {
+            Up,
+            Down
+        }
+        figtest.assertEq(typeof(Dir.Up), "enum")
+    })
+
+    figtest.test("enum equality", fn() {
+        enum Status {
+            Active,
+            Inactive
+        }
+        let s = Status.Active
+        figtest.assertEq(s == Status.Active, true)
+        figtest.assertEq(s == Status.Inactive, false)
+    })
+
+    figtest.test("enum explicit int values", fn() {
+        enum Http {
+            Ok = 200,
+            NotFound = 404,
+            Error = 500
+        }
+        figtest.assertEq(int(Http.Ok), 200)
+        figtest.assertEq(int(Http.NotFound), 404)
+        figtest.assertEq(int(Http.Error), 500)
+    })
+
+    figtest.test("enum auto-increment from value", fn() {
+        enum Day {
+            Mon = 1,
+            Tue,
+            Wed,
+            Thu,
+            Fri
+        }
+        figtest.assertEq(int(Day.Mon), 1)
+        figtest.assertEq(int(Day.Tue), 2)
+        figtest.assertEq(int(Day.Wed), 3)
+        figtest.assertEq(int(Day.Fri), 5)
+    })
+
+    figtest.test("enum string values", fn() {
+        enum Ext {
+            Fig = ".fig",
+            Toml = ".toml",
+            Json = ".json"
+        }
+        figtest.assertEq(string(Ext.Fig), ".fig")
+        figtest.assertEq(string(Ext.Json), ".json")
+    })
+
+    figtest.test("enum in match", fn() {
+        enum Light {
+            Red,
+            Yellow,
+            Green
+        }
+        let action = ""
+        match Light.Green {
+            Light.Red => { action = "stop" }
+            Light.Yellow => { action = "slow" }
+            Light.Green => { action = "go" }
+            _ => { action = "unknown" }
+        }
+        figtest.assertEq(action, "go")
+    })
+
+    figtest.test("enum different types never equal", fn() {
+        enum A { X }
+        enum B { X }
+        figtest.assertEq(A.X == B.X, false)
+    })
+})
+
+

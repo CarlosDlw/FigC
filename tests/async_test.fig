@@ -1,0 +1,54 @@
+use figtest
+
+async fn double(x) {
+    return x * 2
+}
+
+async fn add_doubled(x, y) {
+    let dx = await double(x)
+    let dy = await double(y)
+    return dx + dy
+}
+
+figtest.describe("async functions", fn() {
+    figtest.test("await resolves future", fn() {
+        let result = await double(5)
+        figtest.assertEq(result, 10)
+    })
+
+    figtest.test("await non-future returns value", fn() {
+        let x = await 42
+        figtest.assertEq(x, 42)
+    })
+
+    figtest.test("chaining async functions", fn() {
+        let result = await add_doubled(3, 4)
+        figtest.assertEq(result, 14)
+    })
+})
+
+figtest.describe("spawn", fn() {
+    figtest.test("spawn starts execution", fn() {
+        let f = spawn double(10)
+        let result = await f
+        figtest.assertEq(result, 20)
+    })
+
+    figtest.test("spawn multiple tasks", fn() {
+        let f1 = spawn double(10)
+        let f2 = spawn double(20)
+        let r1 = await f1
+        let r2 = await f2
+        figtest.assertEq(r1, 20)
+        figtest.assertEq(r2, 40)
+    })
+
+    figtest.test("spawn block captures variables", fn() {
+        let base = 100
+        let f = spawn {
+            return base + 42
+        }
+        let result = await f
+        figtest.assertEq(result, 142)
+    })
+})

@@ -1,0 +1,119 @@
+use figtest
+
+figtest.describe("default() builtin", fn() {
+    figtest.test("returns value when truthy", fn() {
+        figtest.assertEq(default("hello", "fallback"), "hello")
+        figtest.assertEq(default(42, 0), 42)
+        figtest.assertEq(default(true, false), true)
+    })
+
+    figtest.test("returns fallback when falsy", fn() {
+        figtest.assertEq(default(null, "fallback"), "fallback")
+        figtest.assertEq(default(false, true), true)
+    })
+})
+
+figtest.describe("parse_int()", fn() {
+    figtest.test("valid int string", fn() {
+        figtest.assertEq(parse_int("42"), 42)
+        figtest.assertEq(parse_int("-7"), -7)
+        figtest.assertEq(parse_int("0"), 0)
+    })
+
+    figtest.test("invalid returns null", fn() {
+        figtest.assertEq(parse_int("abc"), null)
+        figtest.assertEq(parse_int(""), null)
+    })
+})
+
+figtest.describe("parse_float()", fn() {
+    figtest.test("valid float string", fn() {
+        figtest.assertEq(parse_float("3.14"), 3.14)
+        figtest.assertEq(parse_float("-2.5"), -2.5)
+    })
+
+    figtest.test("invalid returns null", fn() {
+        figtest.assertEq(parse_float("xyz"), null)
+    })
+})
+
+figtest.describe("parse_bool()", fn() {
+    figtest.test("true strings", fn() {
+        figtest.assertEq(parse_bool("true"), true)
+    })
+
+    figtest.test("false strings", fn() {
+        figtest.assertEq(parse_bool("false"), false)
+    })
+
+    figtest.test("invalid returns null", fn() {
+        figtest.assertEq(parse_bool("yes"), null)
+    })
+
+    figtest.test("numeric string '1' parses as true", fn() {
+        figtest.assertEq(parse_bool("1"), true)
+    })
+})
+
+figtest.describe("parse_string()", fn() {
+    figtest.test("number to string", fn() {
+        figtest.assertEq(parse_string(42), "42")
+    })
+
+    figtest.test("null to string returns null", fn() {
+        figtest.assertEq(parse_string(null), null)
+    })
+
+    figtest.test("bool to string", fn() {
+        figtest.assertEq(parse_string(true), "true")
+    })
+})
+
+figtest.describe("str() alias", fn() {
+    figtest.test("str works like string/parse_string", fn() {
+        figtest.assertEq(str(123), "123")
+        figtest.assertEq(str(true), "true")
+        figtest.assertEq(str(null), "null")
+    })
+})
+
+figtest.describe("is_struct()", fn() {
+    figtest.test("struct instance returns true", fn() {
+        struct Point {
+            x = 0
+            y = 0
+        }
+        let p = Point()
+        figtest.assertEq(is_struct(p), true)
+    })
+
+    figtest.test("non-struct returns false", fn() {
+        figtest.assertEq(is_struct(42), false)
+        figtest.assertEq(is_struct("hello"), false)
+        figtest.assertEq(is_struct([1, 2]), false)
+        figtest.assertEq(is_struct({a: 1}), false)
+    })
+})
+
+figtest.describe("is_fn()", fn() {
+    figtest.test("function returns true", fn() {
+        let f = fn() { return 1 }
+        figtest.assertEq(is_fn(f), true)
+    })
+
+    figtest.test("non-function returns false", fn() {
+        figtest.assertEq(is_fn(42), false)
+        figtest.assertEq(is_fn("hello"), false)
+    })
+})
+
+figtest.describe("enumerate() as value", fn() {
+    figtest.test("produces indexed pairs", fn() {
+        let items = ["a", "b", "c"]
+        let pairs = enumerate(items)
+        figtest.assertEq(pairs[0][0], 0)
+        figtest.assertEq(pairs[0][1], "a")
+        figtest.assertEq(pairs[2][0], 2)
+        figtest.assertEq(pairs[2][1], "c")
+    })
+})

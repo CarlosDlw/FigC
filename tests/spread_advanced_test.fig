@@ -1,0 +1,103 @@
+use figtest
+use arrays
+
+figtest.describe("multiple spreads in list", fn() {
+    figtest.test("two spreads merged", fn() {
+        let a = [1, 2]
+        let b = [3, 4]
+        let c = [...a, ...b]
+        figtest.assertEq(arrays.len(c), 4)
+        figtest.assertEq(c[0], 1)
+        figtest.assertEq(c[3], 4)
+    })
+
+    figtest.test("spread with elements between", fn() {
+        let a = [1, 2]
+        let b = [4, 5]
+        let c = [...a, 3, ...b]
+        figtest.assertEq(arrays.len(c), 5)
+        figtest.assertEq(c[2], 3)
+    })
+})
+
+figtest.describe("empty spread", fn() {
+    figtest.test("spread empty list", fn() {
+        let empty = []
+        let result = [...empty]
+        figtest.assertEq(arrays.len(result), 0)
+    })
+
+    figtest.test("spread empty mixed with values", fn() {
+        let empty = []
+        let result = [...empty, 1, 2, ...empty]
+        figtest.assertEq(arrays.len(result), 2)
+        figtest.assertEq(result[0], 1)
+    })
+})
+
+figtest.describe("object spread override", fn() {
+    figtest.test("later spread overrides earlier keys", fn() {
+        let base = {x: 1, y: 2}
+        let extra = {y: 99, z: 3}
+        let merged = {...base, ...extra}
+        figtest.assertEq(merged.x, 1)
+        figtest.assertEq(merged.y, 99)
+        figtest.assertEq(merged.z, 3)
+    })
+
+    figtest.test("explicit key overrides spread", fn() {
+        let base = {x: 1, y: 2}
+        let result = {...base, y: 42}
+        figtest.assertEq(result.x, 1)
+        figtest.assertEq(result.y, 42)
+    })
+
+    figtest.test("triple spread merge", fn() {
+        let a = {a: 1}
+        let b = {b: 2}
+        let c = {c: 3}
+        let merged = {...a, ...b, ...c}
+        figtest.assertEq(merged.a, 1)
+        figtest.assertEq(merged.b, 2)
+        figtest.assertEq(merged.c, 3)
+    })
+})
+
+figtest.describe("copy via spread", fn() {
+    figtest.test("list copy is independent", fn() {
+        let original = [1, 2, 3]
+        let copy = [...original]
+        copy[0] = 99
+        figtest.assertEq(original[0], 1)
+        figtest.assertEq(copy[0], 99)
+    })
+})
+
+figtest.describe("rest-only params", fn() {
+    figtest.test("fn with only rest param", fn() {
+        let sum = fn(...nums) {
+            let total = 0
+            for i, n in enumerate(nums) {
+                total = total + n
+            }
+            return total
+        }
+        figtest.assertEq(sum(1, 2, 3), 6)
+        figtest.assertEq(sum(), 0)
+        figtest.assertEq(sum(10), 10)
+    })
+})
+
+figtest.describe("spread in function calls", fn() {
+    figtest.test("spread args to function", fn() {
+        let add = fn(a, b, c) { return a + b + c }
+        let args = [1, 2, 3]
+        figtest.assertEq(add(...args), 6)
+    })
+
+    figtest.test("spread mixed with regular args", fn() {
+        let add = fn(a, b, c) { return a + b + c }
+        let rest = [2, 3]
+        figtest.assertEq(add(1, ...rest), 6)
+    })
+})

@@ -1,0 +1,100 @@
+use figtest
+use math
+use arrays
+use strings
+use json
+use objects
+
+figtest.describe("module import and usage", fn() {
+    figtest.test("math module functions", fn() {
+        figtest.assertEq(math.abs(-5), 5)
+        figtest.assertEq(math.max(3, 7), 7)
+        figtest.assertEq(math.min(3, 7), 3)
+        figtest.assertEq(math.floor(3.7), 3)
+        figtest.assertEq(math.ceil(3.2), 4)
+    })
+
+    figtest.test("math constants", fn() {
+        figtest.assertEq(math.PI > 3.14, true)
+        figtest.assertEq(math.PI < 3.15, true)
+        figtest.assertEq(math.E > 2.71, true)
+        figtest.assertEq(math.E < 2.72, true)
+    })
+
+    figtest.test("arrays module functions", fn() {
+        let arr = [3, 1, 2]
+        figtest.assertEq(arrays.len(arr), 3)
+        arrays.push(arr, 4)
+        figtest.assertEq(arrays.len(arr), 4)
+        figtest.assertEq(arrays.pop(arr), 4)
+        figtest.assertEq(arrays.len(arr), 3)
+    })
+
+    figtest.test("arrays map and filter", fn() {
+        let nums = [1, 2, 3, 4, 5]
+        let doubled = arrays.map(nums, fn(x) { return x * 2 })
+        figtest.assertEq(doubled[0], 2)
+        figtest.assertEq(doubled[4], 10)
+
+        let evens = arrays.filter(nums, fn(x) { return x % 2 == 0 })
+        figtest.assertEq(arrays.len(evens), 2)
+        figtest.assertEq(evens[0], 2)
+        figtest.assertEq(evens[1], 4)
+    })
+
+    figtest.test("arrays reduce", fn() {
+        let nums = [1, 2, 3, 4, 5]
+        let sum = arrays.reduce(nums, fn(acc, x) { return acc + x }, 0)
+        figtest.assertEq(sum, 15)
+    })
+
+    figtest.test("strings module functions", fn() {
+        figtest.assertEq(strings.upper("hello"), "HELLO")
+        figtest.assertEq(strings.lower("HELLO"), "hello")
+        figtest.assertEq(strings.trim("  hi  "), "hi")
+    })
+
+    figtest.test("strings split and join", fn() {
+        let parts = strings.split("a,b,c", ",")
+        figtest.assertEq(arrays.len(parts), 3)
+        figtest.assertEq(parts[0], "a")
+        figtest.assertEq(parts[2], "c")
+
+        let joined = strings.join(parts, "-")
+        figtest.assertEq(joined, "a-b-c")
+    })
+
+    figtest.test("strings contains and replace", fn() {
+        figtest.assertEq(strings.contains("hello world", "world"), true)
+        figtest.assertEq(strings.contains("hello world", "xyz"), false)
+        figtest.assertEq(strings.replace("hello world", "world", "fig"), "hello fig")
+    })
+
+    figtest.test("json parse", fn() {
+        let obj = json.parse("{\"name\":\"Alice\",\"age\":30}")
+        figtest.assertEq(obj.name, "Alice")
+        figtest.assertEq(obj.age, 30)
+    })
+
+    figtest.test("json stringify", fn() {
+        let str = json.stringify({name: "Bob", age: 25})
+        figtest.assertEq(strings.contains(str, "Bob"), true)
+    })
+
+    figtest.test("objects keys and values", fn() {
+        let obj = {x: 1, y: 2, z: 3}
+        let k = objects.keys(obj)
+        figtest.assertEq(arrays.len(k), 3)
+
+        let v = objects.values(obj)
+        figtest.assertEq(arrays.len(v), 3)
+    })
+
+    figtest.test("objects merge", fn() {
+        let a = {x: 1}
+        let b = {y: 2}
+        let merged = objects.merge(a, b)
+        figtest.assertEq(merged.x, 1)
+        figtest.assertEq(merged.y, 2)
+    })
+})

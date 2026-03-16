@@ -1,0 +1,206 @@
+use figtest
+
+figtest.describe("try / onerror", fn() {
+    figtest.test("catch division by zero", fn() {
+        let caught = false
+        let zero = 0
+        try {
+            let x = 1 / zero
+            print(x)
+        } onerror(e) {
+            caught = true
+        }
+        figtest.assertEq(caught, true)
+    })
+
+    figtest.test("error has message field", fn() {
+        let msg = ""
+        try {
+            throw("bad input")
+        } onerror(e) {
+            msg = e.message
+        }
+        figtest.assertEq(msg, "bad input")
+    })
+
+    figtest.test("error has line field", fn() {
+        let has_line = false
+        try {
+            throw("test")
+        } onerror(e) {
+            has_line = typeof(e.line) == "int"
+        }
+        figtest.assertEq(has_line, true)
+    })
+
+    figtest.test("onerror without variable", fn() {
+        let caught = false
+        try {
+            throw("something")
+        } onerror {
+            caught = true
+        }
+        figtest.assertEq(caught, true)
+    })
+
+    figtest.test("try as expression with fallback", fn() {
+        let result = try {
+            throw("fail")
+        } onerror(e) {
+            return 42
+        }
+        figtest.assertEq(result, 42)
+    })
+
+    figtest.test("try succeeds returns value", fn() {
+        let result = try {
+            return 100
+        } onerror(e) {
+            return -1
+        }
+        figtest.assertEq(result, 100)
+    })
+
+    figtest.test("nested try/onerror", fn() {
+        let inner_msg = ""
+        let outer_msg = ""
+        try {
+            try {
+                throw("inner")
+            } onerror(e) {
+                inner_msg = e.message
+            }
+            throw("outer")
+        } onerror(e) {
+            outer_msg = e.message
+        }
+        figtest.assertEq(inner_msg, "inner")
+        figtest.assertEq(outer_msg, "outer")
+    })
+
+    figtest.test("error propagation through functions", fn() {
+        fn risky() {
+            throw("failure")
+        }
+
+        fn caller() {
+            risky()
+        }
+
+        let msg = ""
+        try {
+            caller()
+        } onerror(e) {
+            msg = e.message
+        }
+        figtest.assertEq(msg, "failure")
+    })
+
+    figtest.test("re-throw error", fn() {
+        let final_msg = ""
+        try {
+            try {
+                throw("original")
+            } onerror(e) {
+                throw(e.message)
+            }
+        } onerror(e) {
+            final_msg = e.message
+        }
+        figtest.assertEq(final_msg, "original")
+    })
+})
+
+figtest.describe("try? (fast try)", fn() {
+    figtest.test("try? returns null on error", fn() {
+        let zero = 0
+        let res = try? 1 / zero
+        figtest.assertEq(res, null)
+    })
+
+    figtest.test("try? with nullish coalescing", fn() {
+        let zero = 0
+        let res = try? 1 / zero ?? 100
+        figtest.assertEq(res, 100)
+    })
+
+    figtest.test("try? returns value on success", fn() {
+        let res = try? 2 + 3
+        figtest.assertEq(res, 5)
+    })
+})
+
+figtest.describe("throw", fn() {
+    figtest.test("throw string message", fn() {
+        let msg = ""
+        try {
+            throw("custom error")
+        } onerror(e) {
+            msg = e.message
+        }
+        figtest.assertEq(msg, "custom error")
+    })
+
+    figtest.test("throw in nested function", fn() {
+        fn deep() {
+            fn deeper() {
+                throw("deep error")
+            }
+            deeper()
+        }
+
+        let msg = ""
+        try {
+            deep()
+        } onerror(e) {
+            msg = e.message
+        }
+        figtest.assertEq(msg, "deep error")
+    })
+})
+
+figtest.describe("panic and assert", fn() {
+    figtest.test("panic is catchable", fn() {
+        let caught = false
+        try {
+            panic("critical")
+        } onerror(e) {
+            caught = true
+        }
+        figtest.assertEq(caught, true)
+    })
+
+    figtest.test("assert failure is catchable", fn() {
+        let caught = false
+        try {
+            assert(1 > 2, "math broken")
+        } onerror(e) {
+            caught = true
+        }
+        figtest.assertEq(caught, true)
+    })
+
+    figtest.test("assert success does nothing", fn() {
+        let caught = false
+        try {
+            assert(1 < 2, "this should not trigger")
+        } onerror(e) {
+            caught = true
+        }
+        figtest.assertEq(caught, false)
+    })
+})
+
+figtest.describe("figtest error assertions", fn() {
+    figtest.test("assertError catches throw", fn() {
+        figtest.assertError(fn() {
+            throw("boom")
+        })
+    })
+
+    figtest.test("assertNoError on safe code", fn() {
+        figtest.assertNoError(fn() {
+            figtest.assertEq(1 + 1, 2)
+        })
+    })
+})

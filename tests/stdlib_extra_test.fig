@@ -1,0 +1,242 @@
+use figtest
+use regex
+use date
+use path
+use runtime
+use arrays
+use strings
+
+figtest.describe("regex module", fn() {
+    figtest.test("test() matches pattern", fn() {
+        figtest.assertEq(regex.test("hello world", "world"), true)
+        figtest.assertEq(regex.test("hello world", "xyz"), false)
+        figtest.assertEq(regex.test("abc123", "^[a-z]+[0-9]+$"), true)
+    })
+
+    figtest.test("isMatch() full match", fn() {
+        figtest.assertEq(regex.isMatch("abc123", "^[a-z]+[0-9]+$"), true)
+        figtest.assertEq(regex.isMatch("abc123!", "^[a-z]+[0-9]+$"), false)
+    })
+
+    figtest.test("find() first match", fn() {
+        figtest.assertEq(regex.find("abc 123 def", "[0-9]+"), "123")
+        figtest.assertEq(regex.find("no digits here", "[0-9]+"), null)
+    })
+
+    figtest.test("findAll() all matches", fn() {
+        let result = regex.findAll("a1 b2 c3", "[a-z][0-9]")
+        figtest.assertEq(arrays.len(result), 3)
+        figtest.assertEq(result[0], "a1")
+        figtest.assertEq(result[2], "c3")
+    })
+
+    figtest.test("findIndex() position", fn() {
+        figtest.assertEq(regex.findIndex("hello world", "world"), 6)
+        figtest.assertEq(regex.findIndex("hello", "xyz"), -1)
+    })
+
+    figtest.test("findGroups() capture groups", fn() {
+        let groups = regex.findGroups("2026-03-13", "([0-9]{4})-([0-9]{2})-([0-9]{2})")
+        figtest.assertEq(arrays.len(groups), 4)
+        figtest.assertEq(groups[1], "2026")
+        figtest.assertEq(groups[2], "03")
+        figtest.assertEq(groups[3], "13")
+    })
+
+    figtest.test("replace() first occurrence", fn() {
+        figtest.assertEq(regex.replace("hello world", "world", "FigC"), "hello FigC")
+    })
+
+    figtest.test("replaceAll() all occurrences", fn() {
+        figtest.assertEq(regex.replaceAll("a1 b2 c3", "[0-9]", "X"), "aX bX cX")
+    })
+
+    figtest.test("split() by pattern", fn() {
+        let parts = regex.split("one::two:::three", ":+")
+        figtest.assertEq(arrays.len(parts), 3)
+        figtest.assertEq(parts[0], "one")
+        figtest.assertEq(parts[1], "two")
+        figtest.assertEq(parts[2], "three")
+    })
+
+    figtest.test("count() occurrences", fn() {
+        figtest.assertEq(regex.count("banana", "a"), 3)
+        figtest.assertEq(regex.count("hello", "z"), 0)
+    })
+
+    figtest.test("escape() special chars", fn() {
+        let escaped = regex.escape("file.txt")
+        figtest.assertEq(regex.test("file.txt", escaped), true)
+    })
+})
+
+figtest.describe("date module", fn() {
+    figtest.test("now() returns int", fn() {
+        let ts = date.now()
+        figtest.assertEq(ts > 0, true)
+    })
+
+    figtest.test("make() and component extraction", fn() {
+        let ts = date.make(2026, 3, 13, 14, 30, 45)
+        figtest.assertEq(date.year(ts), 2026)
+        figtest.assertEq(date.month(ts), 3)
+        figtest.assertEq(date.day(ts), 13)
+        figtest.assertEq(date.hour(ts), 14)
+        figtest.assertEq(date.minute(ts), 30)
+        figtest.assertEq(date.second(ts), 45)
+    })
+
+    figtest.test("format() timestamp", fn() {
+        let ts = date.make(2026, 3, 13, 0, 0, 0)
+        let formatted = date.format(ts, "%Y-%m-%d")
+        figtest.assertEq(formatted, "2026-03-13")
+    })
+
+    figtest.test("parse() date string", fn() {
+        let ts = date.parse("2026-03-13", "%Y-%m-%d")
+        figtest.assertEq(date.year(ts), 2026)
+        figtest.assertEq(date.month(ts), 3)
+        figtest.assertEq(date.day(ts), 13)
+    })
+
+    figtest.test("addDays() and diff()", fn() {
+        let ts1 = date.make(2026, 3, 13, 0, 0, 0)
+        let ts2 = date.addDays(ts1, 7)
+        figtest.assertEq(date.day(ts2), 20)
+        figtest.assertEq(date.diff(ts2, ts1), 604800)
+    })
+
+    figtest.test("addHours/Minutes/Seconds", fn() {
+        let ts = date.make(2026, 1, 1, 0, 0, 0)
+        let ts2 = date.addHours(ts, 2)
+        figtest.assertEq(date.hour(ts2), 2)
+        let ts3 = date.addMinutes(ts, 30)
+        figtest.assertEq(date.minute(ts3), 30)
+        let ts4 = date.addSeconds(ts, 45)
+        figtest.assertEq(date.second(ts4), 45)
+    })
+
+    figtest.test("isLeapYear()", fn() {
+        figtest.assertEq(date.isLeapYear(2024), true)
+        figtest.assertEq(date.isLeapYear(2023), false)
+        figtest.assertEq(date.isLeapYear(2000), true)
+        figtest.assertEq(date.isLeapYear(1900), false)
+    })
+
+    figtest.test("daysInMonth()", fn() {
+        figtest.assertEq(date.daysInMonth(2026, 2), 28)
+        figtest.assertEq(date.daysInMonth(2024, 2), 29)
+        figtest.assertEq(date.daysInMonth(2026, 1), 31)
+        figtest.assertEq(date.daysInMonth(2026, 4), 30)
+    })
+
+    figtest.test("diffDays()", fn() {
+        let ts1 = date.make(2026, 3, 1, 0, 0, 0)
+        let ts2 = date.make(2026, 3, 15, 0, 0, 0)
+        figtest.assertEq(date.diffDays(ts2, ts1), 14)
+    })
+
+    figtest.test("weekday() returns 0-6", fn() {
+        let ts = date.make(2026, 3, 13, 0, 0, 0)
+        let wd = date.weekday(ts)
+        figtest.assertEq(wd >= 0, true)
+        figtest.assertEq(wd <= 6, true)
+    })
+})
+
+figtest.describe("path module", fn() {
+    figtest.test("basename()", fn() {
+        figtest.assertEq(path.basename("/home/user/file.txt"), "file.txt")
+        figtest.assertEq(path.basename("/home/user/"), "user")
+    })
+
+    figtest.test("dirname()", fn() {
+        figtest.assertEq(path.dirname("/home/user/file.txt"), "/home/user")
+    })
+
+    figtest.test("extname()", fn() {
+        figtest.assertEq(path.extname("file.tar.gz"), ".gz")
+        figtest.assertEq(path.extname("noext"), "")
+    })
+
+    figtest.test("stem()", fn() {
+        figtest.assertEq(path.stem("file.txt"), "file")
+        figtest.assertEq(path.stem("archive.tar.gz"), "archive.tar")
+    })
+
+    figtest.test("isAbsolute() and isRelative()", fn() {
+        figtest.assertEq(path.isAbsolute("/home"), true)
+        figtest.assertEq(path.isAbsolute("./file"), false)
+        figtest.assertEq(path.isRelative("./file"), true)
+        figtest.assertEq(path.isRelative("/home"), false)
+    })
+
+    figtest.test("join() paths", fn() {
+        let result = path.join("home", "user", "docs")
+        figtest.assertEq(result, "home/user/docs")
+    })
+
+    figtest.test("normalize()", fn() {
+        figtest.assertEq(path.normalize("/home/user/../admin/./docs"), "/home/admin/docs")
+    })
+
+    figtest.test("changeExt()", fn() {
+        figtest.assertEq(path.changeExt("report.txt", ".md"), "report.md")
+    })
+
+    figtest.test("removeExt()", fn() {
+        figtest.assertEq(path.removeExt("report.txt"), "report")
+    })
+
+    figtest.test("hasExt()", fn() {
+        figtest.assertEq(path.hasExt("file.txt", ".txt"), true)
+        figtest.assertEq(path.hasExt("file.txt", ".md"), false)
+    })
+
+    figtest.test("segments()", fn() {
+        let segs = path.segments("/home/user/file.txt")
+        figtest.assertEq(arrays.len(segs), 3)
+        figtest.assertEq(segs[0], "home")
+        figtest.assertEq(segs[2], "file.txt")
+    })
+
+    figtest.test("addSep() and removeSep()", fn() {
+        figtest.assertEq(path.addSep("/home/user"), "/home/user/")
+        figtest.assertEq(path.removeSep("/home/user/"), "/home/user")
+    })
+})
+
+figtest.describe("runtime module", fn() {
+    figtest.test("type() returns type names", fn() {
+        figtest.assertEq(runtime.type(42), "int")
+        figtest.assertEq(runtime.type(3.14), "float")
+        figtest.assertEq(runtime.type("hello"), "string")
+        figtest.assertEq(runtime.type(true), "bool")
+        figtest.assertEq(runtime.type(null), "null")
+        figtest.assertEq(runtime.type([1, 2]), "list")
+    })
+
+    figtest.test("version() returns string", fn() {
+        let v = runtime.version()
+        figtest.assertEq(strings.len(v) > 0, true)
+    })
+
+    figtest.test("platform() returns string", fn() {
+        let p = runtime.platform()
+        figtest.assertEq(strings.len(p) > 0, true)
+    })
+
+    figtest.test("arch() returns string", fn() {
+        let a = runtime.arch()
+        figtest.assertEq(strings.len(a) > 0, true)
+    })
+
+    figtest.test("pid() returns positive int", fn() {
+        figtest.assertEq(runtime.pid() > 0, true)
+    })
+
+    figtest.test("clock() returns number", fn() {
+        let c = runtime.clock()
+        figtest.assertEq(c >= 0, true)
+    })
+})

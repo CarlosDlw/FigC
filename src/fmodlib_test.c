@@ -65,6 +65,7 @@ typedef struct {
 
 static FtState ft_state;
 static int ft_initialized = 0;
+static int ft_verbose = 1;
 
 static void ft_init_state(void) {
     if (ft_initialized) return;
@@ -563,30 +564,38 @@ static FigValue ft_summary(FigValue *args, int argc,
     }
 
     /* Print results */
-    printf("\n");
-    for (int i = 0; i < ft_state.count; i++) {
-        FtEntry *e = &ft_state.entries[i];
-        const char *icon = (e->result == FT_PASS) ? "\033[32m✓\033[0m"
-                         : (e->result == FT_FAIL) ? "\033[31m✗\033[0m"
-                         : "\033[33m○\033[0m";
-        if (e->group) {
-            printf("  %s %s > %s", icon, e->group, e->name);
-        } else {
-            printf("  %s %s", icon, e->name);
-        }
-        if (e->result == FT_FAIL && e->fail_msg) {
-            printf(" \033[31m(%s)\033[0m", e->fail_msg);
+    if (ft_verbose) {
+        printf("\n");
+        for (int i = 0; i < ft_state.count; i++) {
+            FtEntry *e = &ft_state.entries[i];
+            const char *icon = (e->result == FT_PASS) ? "\033[32m✓\033[0m"
+                             : (e->result == FT_FAIL) ? "\033[31m✗\033[0m"
+                             : "\033[33m○\033[0m";
+            if (e->group) {
+                printf("  %s %s > %s", icon, e->group, e->name);
+            } else {
+                printf("  %s %s", icon, e->name);
+            }
+            if (e->result == FT_FAIL && e->fail_msg) {
+                printf(" \033[31m(%s)\033[0m", e->fail_msg);
+            }
+            printf("\n");
         }
         printf("\n");
     }
 
-    printf("\n\033[1mResults:\033[0m %d total, ", ft_state.count);
+    if (ft_verbose) {
+        printf("\033[1mResults:\033[0m %d total, ", ft_state.count);
+    } else {
+        printf("%d total, ", ft_state.count);
+    }
     if (pass_count > 0) printf("\033[32m%d passed\033[0m", pass_count);
     if (pass_count > 0 && (fail_count > 0 || skip_count > 0)) printf(", ");
     if (fail_count > 0) printf("\033[31m%d failed\033[0m", fail_count);
     if (fail_count > 0 && skip_count > 0) printf(", ");
     if (skip_count > 0) printf("\033[33m%d skipped\033[0m", skip_count);
-    printf("\n\n");
+    printf("\n");
+    if (ft_verbose) printf("\n");
 
     return fig_null();
 }
@@ -681,6 +690,10 @@ void figtest_run_and_summarize(FigState *state) {
 
     /* Run afterAll hooks */
     run_hook_list(ft_state.after_all, ft_state.after_all_count, state);
+}
+
+void figtest_set_verbose(int verbose) {
+    ft_verbose = verbose;
 }
 
 void figtest_cleanup(void) {

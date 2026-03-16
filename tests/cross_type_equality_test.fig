@@ -1,0 +1,74 @@
+use figtest
+
+figtest.describe("cross-type equality", fn() {
+    figtest.test("int != float even if same numeric value", fn() {
+        figtest.assertEq(1 == 1.0, false)
+    })
+
+    figtest.test("int != bool", fn() {
+        figtest.assertEq(1 == true, false)
+        figtest.assertEq(0 == false, false)
+    })
+
+    figtest.test("zero != null", fn() {
+        figtest.assertEq(0 == null, false)
+    })
+
+    figtest.test("empty string != false", fn() {
+        figtest.assertEq("" == false, false)
+    })
+
+    figtest.test("empty string != null", fn() {
+        figtest.assertEq("" == null, false)
+    })
+
+    figtest.test("null != false", fn() {
+        figtest.assertEq(null == false, false)
+    })
+
+    figtest.test("null == null", fn() {
+        figtest.assertEq(null == null, true)
+    })
+
+    figtest.test("same type same value is equal", fn() {
+        figtest.assertEq(42 == 42, true)
+        figtest.assertEq("hello" == "hello", true)
+        figtest.assertEq(true == true, true)
+        figtest.assertEq(false == false, true)
+    })
+})
+
+figtest.describe("reference vs value equality", fn() {
+    figtest.test("two empty lists are not equal", fn() {
+        figtest.assertEq([] == [], false)
+    })
+
+    figtest.test("two empty objects are not equal", fn() {
+        figtest.assertEq({} == {}, false)
+    })
+
+    figtest.test("assigned list shares mutations but == is false", fn() {
+        let a = [1, 2, 3]
+        let b = a
+        a[0] = 99
+        figtest.assertEq(b[0], 99)
+        figtest.assertEq(a == b, false)
+    })
+
+    figtest.test("assigned object is a copy (not shared)", fn() {
+        let a = {x: 1}
+        let b = a
+        a.x = 99
+        figtest.assertEq(b.x, 1)
+        figtest.assertEq(a.x, 99)
+    })
+})
+
+figtest.describe("inequality cross-type", fn() {
+    figtest.test("!= is inverse of ==", fn() {
+        figtest.assertEq(1 != 1.0, true)
+        figtest.assertEq(1 != true, true)
+        figtest.assertEq(null != false, true)
+        figtest.assertEq(42 != 42, false)
+    })
+})

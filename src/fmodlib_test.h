@@ -14,6 +14,9 @@ FigValue figtest_init(FigState *state);
 /* Run all registered tests and print the summary. Called by `fig test`. */
 void figtest_run_and_summarize(FigState *state);
 
+/* Set verbose mode (1 = individual tests, 0 = compact results line). */
+void figtest_set_verbose(int verbose);
+
 /* Reset the module state (free allocated resources). */
 void figtest_cleanup(void);
 

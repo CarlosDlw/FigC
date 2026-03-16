@@ -1,0 +1,160 @@
+use figtest
+
+fn add(a, b) {
+    return a + b
+}
+
+fn greet(name?) {
+    return name ?? "stranger"
+}
+
+fn add_default(a, b = 10) {
+    return a + b
+}
+
+fn sum_all(first, ...rest) {
+    let total = first
+    for item in rest {
+        total += item
+    }
+    return total
+}
+
+fn no_return() {
+}
+
+fn counter() {
+    let n = 0
+    return fn() {
+        n = n + 1
+        return n
+    }
+}
+
+fn apply(func, value) {
+    return func(value)
+}
+
+fn make_adder(n) {
+    return fn(x) {
+        return x + n
+    }
+}
+
+fn factorial(n) {
+    return n <= 1 ? 1 : n * factorial(n - 1)
+}
+
+fn fib(n) {
+    return n <= 1 ? n : fib(n - 1) + fib(n - 2)
+}
+
+figtest.describe("basic functions", fn() {
+    figtest.test("simple call", fn() {
+        figtest.assertEq(add(2, 3), 5)
+    })
+
+    figtest.test("no return gives null", fn() {
+        figtest.assertEq(no_return(), null)
+    })
+
+    figtest.test("function is a value", fn() {
+        let f = add
+        figtest.assertEq(f(10, 20), 30)
+    })
+
+    figtest.test("typeof function", fn() {
+        figtest.assertEq(typeof(add), "function")
+    })
+})
+
+figtest.describe("parameters", fn() {
+    figtest.test("optional param with value", fn() {
+        figtest.assertEq(greet("Alice"), "Alice")
+    })
+
+    figtest.test("optional param omitted", fn() {
+        figtest.assertEq(greet(), "stranger")
+    })
+
+    figtest.test("default param used", fn() {
+        figtest.assertEq(add_default(5), 15)
+    })
+
+    figtest.test("default param overridden", fn() {
+        figtest.assertEq(add_default(5, 3), 8)
+    })
+
+    figtest.test("rest params", fn() {
+        figtest.assertEq(sum_all(1, 2, 3, 4), 10)
+    })
+
+    figtest.test("rest params single arg", fn() {
+        figtest.assertEq(sum_all(5), 5)
+    })
+})
+
+figtest.describe("closures", fn() {
+    figtest.test("closure captures variable", fn() {
+        let c = counter()
+        figtest.assertEq(c(), 1)
+        figtest.assertEq(c(), 2)
+        figtest.assertEq(c(), 3)
+    })
+
+    figtest.test("independent closures", fn() {
+        let c1 = counter()
+        let c2 = counter()
+        figtest.assertEq(c1(), 1)
+        figtest.assertEq(c1(), 2)
+        figtest.assertEq(c2(), 1)
+    })
+
+    figtest.test("closure factory", fn() {
+        let add5 = make_adder(5)
+        let add10 = make_adder(10)
+        figtest.assertEq(add5(3), 8)
+        figtest.assertEq(add10(3), 13)
+    })
+})
+
+figtest.describe("higher-order functions", fn() {
+    figtest.test("pass function as arg", fn() {
+        let double = fn(x) { return x * 2 }
+        figtest.assertEq(apply(double, 5), 10)
+    })
+
+    figtest.test("return function", fn() {
+        let f = make_adder(100)
+        figtest.assertEq(f(1), 101)
+    })
+
+    figtest.test("anonymous function inline", fn() {
+        let result = apply(fn(x) { return x * x }, 4)
+        figtest.assertEq(result, 16)
+    })
+})
+
+figtest.describe("recursion", fn() {
+    figtest.test("factorial", fn() {
+        figtest.assertEq(factorial(0), 1)
+        figtest.assertEq(factorial(1), 1)
+        figtest.assertEq(factorial(5), 120)
+        figtest.assertEq(factorial(10), 3628800)
+    })
+
+    figtest.test("fibonacci", fn() {
+        figtest.assertEq(fib(0), 0)
+        figtest.assertEq(fib(1), 1)
+        figtest.assertEq(fib(10), 55)
+    })
+})
+
+figtest.describe("spread in calls", fn() {
+    figtest.test("spread list as args", fn() {
+        let args = [10, 20]
+        figtest.assertEq(add(...args), 30)
+    })
+})
+
+figtest.summary()

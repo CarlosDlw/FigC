@@ -1,0 +1,263 @@
+use figtest
+
+figtest.describe("arithmetic", fn() {
+    figtest.test("addition int", fn() {
+        figtest.assertEq(10 + 3, 13)
+    })
+
+    figtest.test("subtraction int", fn() {
+        figtest.assertEq(10 - 3, 7)
+    })
+
+    figtest.test("multiplication int", fn() {
+        figtest.assertEq(10 * 3, 30)
+    })
+
+    figtest.test("division always returns float", fn() {
+        let r = 10 / 3
+        figtest.assertType(r, "float")
+    })
+
+    figtest.test("modulo", fn() {
+        figtest.assertEq(10 % 3, 1)
+    })
+
+    figtest.test("int + float promotes to float", fn() {
+        let r = 1 + 0.5
+        figtest.assertType(r, "float")
+        figtest.assertNear(r, 1.5, 0.001)
+    })
+
+    figtest.test("float + float", fn() {
+        figtest.assertNear(1.5 + 2.5, 4.0, 0.001)
+    })
+
+    figtest.test("negative numbers", fn() {
+        figtest.assertEq(-5 + 3, -2)
+        figtest.assertEq(-5 * -3, 15)
+    })
+})
+
+figtest.describe("string concatenation", fn() {
+    figtest.test("string + string", fn() {
+        figtest.assertEq("hello" + " " + "world", "hello world")
+    })
+
+    figtest.test("string + int auto converts", fn() {
+        figtest.assertEq("age: " + 25, "age: 25")
+    })
+
+    figtest.test("+= with strings", fn() {
+        let s = "hello"
+        s += " world"
+        figtest.assertEq(s, "hello world")
+    })
+})
+
+figtest.describe("comparison", fn() {
+    figtest.test("equal", fn() {
+        figtest.assert(1 == 1)
+        figtest.assert("a" == "a")
+        figtest.assert(true == true)
+        figtest.assert(null == null)
+    })
+
+    figtest.test("not equal", fn() {
+        figtest.assert(1 != 2)
+        figtest.assert("a" != "b")
+    })
+
+    figtest.test("greater than", fn() {
+        figtest.assert(5 > 3)
+        figtest.assert(!(3 > 5))
+    })
+
+    figtest.test("less than", fn() {
+        figtest.assert(3 < 5)
+        figtest.assert(!(5 < 3))
+    })
+
+    figtest.test("greater or equal", fn() {
+        figtest.assert(5 >= 5)
+        figtest.assert(5 >= 3)
+    })
+
+    figtest.test("less or equal", fn() {
+        figtest.assert(3 <= 5)
+        figtest.assert(5 <= 5)
+    })
+})
+
+figtest.describe("logical", fn() {
+    figtest.test("and short-circuit", fn() {
+        figtest.assert(true && true)
+        figtest.assert(!(true && false))
+        figtest.assert(!(false && true))
+    })
+
+    figtest.test("or short-circuit", fn() {
+        figtest.assert(true || false)
+        figtest.assert(false || true)
+        figtest.assert(!(false || false))
+    })
+
+    figtest.test("not", fn() {
+        figtest.assert(!false)
+        figtest.assert(!!true)
+    })
+
+    figtest.test("and with truthy values", fn() {
+        let r = 1 && 2
+        figtest.assert(bool(r))
+    })
+
+    figtest.test("or with falsy then truthy", fn() {
+        let x = false || true
+        figtest.assert(x)
+    })
+})
+
+figtest.describe("compound assignment", fn() {
+    figtest.test("+=", fn() {
+        let x = 10
+        x += 5
+        figtest.assertEq(x, 15)
+    })
+
+    figtest.test("-=", fn() {
+        let x = 10
+        x -= 3
+        figtest.assertEq(x, 7)
+    })
+
+    figtest.test("*=", fn() {
+        let x = 4
+        x *= 3
+        figtest.assertEq(x, 12)
+    })
+
+    figtest.test("/=", fn() {
+        let x = 10
+        x /= 2
+        figtest.assertNear(x, 5.0, 0.001)
+    })
+
+    figtest.test("%=", fn() {
+        let x = 10
+        x %= 3
+        figtest.assertEq(x, 1)
+    })
+})
+
+figtest.describe("increment and decrement", fn() {
+    figtest.test("postfix ++", fn() {
+        let x = 5
+        x++
+        figtest.assertEq(x, 6)
+    })
+
+    figtest.test("postfix --", fn() {
+        let x = 5
+        x--
+        figtest.assertEq(x, 4)
+    })
+
+    figtest.test("multiple postfix ++", fn() {
+        let x = 0
+        x++
+        x++
+        x++
+        figtest.assertEq(x, 3)
+    })
+
+    figtest.test("multiple postfix --", fn() {
+        let x = 5
+        x--
+        x--
+        figtest.assertEq(x, 3)
+    })
+})
+
+figtest.describe("nullish coalescing", fn() {
+    figtest.test("null ?? default", fn() {
+        let x = null
+        figtest.assertEq(x ?? 42, 42)
+    })
+
+    figtest.test("value ?? default keeps value", fn() {
+        let x = 10
+        figtest.assertEq(x ?? 42, 10)
+    })
+
+    figtest.test("0 ?? default keeps 0", fn() {
+        let x = 0
+        figtest.assertEq(x ?? 42, 0)
+    })
+
+    figtest.test("false ?? default keeps false", fn() {
+        let x = false
+        figtest.assertEq(x ?? true, false)
+    })
+
+    figtest.test("empty string ?? default keeps empty", fn() {
+        let x = ""
+        figtest.assertEq(x ?? "fallback", "")
+    })
+})
+
+figtest.describe("ternary", fn() {
+    figtest.test("true condition", fn() {
+        let r = true ? "yes" : "no"
+        figtest.assertEq(r, "yes")
+    })
+
+    figtest.test("false condition", fn() {
+        let r = false ? "yes" : "no"
+        figtest.assertEq(r, "no")
+    })
+
+    figtest.test("expression condition", fn() {
+        let x = 10
+        let r = x > 5 ? "big" : "small"
+        figtest.assertEq(r, "big")
+    })
+})
+
+figtest.describe("unary", fn() {
+    figtest.test("negation", fn() {
+        let x = 5
+        figtest.assertEq(-x, -5)
+    })
+
+    figtest.test("unary plus", fn() {
+        let x = -5
+        figtest.assertEq(+x, -5)
+    })
+
+    figtest.test("logical not", fn() {
+        figtest.assertEq(!true, false)
+        figtest.assertEq(!false, true)
+        figtest.assertEq(!null, true)
+        figtest.assertEq(!0, true)
+        figtest.assertEq(!1, false)
+    })
+})
+
+figtest.describe("spread operator", fn() {
+    figtest.test("spread in list literal", fn() {
+        let a = [1, 2, 3]
+        let b = [0, ...a, 4]
+        figtest.assertEq(b[0], 0)
+        figtest.assertEq(b[1], 1)
+        figtest.assertEq(b[4], 4)
+    })
+
+    figtest.test("spread in object literal", fn() {
+        let base = {x: 1, y: 2}
+        let ext = {...base, z: 3}
+        figtest.assertEq(ext.x, 1)
+        figtest.assertEq(ext.z, 3)
+    })
+})
+
+figtest.summary()

@@ -1,0 +1,69 @@
+use figtest
+use arrays
+
+figtest.describe("f-string with expressions", fn() {
+    figtest.test("arithmetic in f-string", fn() {
+        let x = 10
+        let y = 20
+        figtest.assertEq(f"{x} + {y} = {x + y}", "10 + 20 = 30")
+    })
+
+    figtest.test("comparison in f-string", fn() {
+        let a = 5
+        figtest.assertEq(f"{a > 3}", "true")
+    })
+
+    figtest.test("ternary in f-string", fn() {
+        let val = 42
+        figtest.assertEq(f"{val > 0 ? 'positive' : 'negative'}", "positive")
+    })
+})
+
+figtest.describe("f-string with function calls", fn() {
+    figtest.test("call function inside f-string", fn() {
+        fn double(n) { return n * 2 }
+        figtest.assertEq(f"result: {double(5)}", "result: 10")
+    })
+
+    figtest.test("module function in f-string", fn() {
+        let items = [1, 2, 3]
+        figtest.assertEq(f"count: {arrays.len(items)}", "count: 3")
+    })
+})
+
+figtest.describe("f-string type coercion", fn() {
+    figtest.test("int in f-string", fn() {
+        figtest.assertEq(f"{42}", "42")
+    })
+
+    figtest.test("float in f-string", fn() {
+        figtest.assertEq(f"{3.14}", "3.14")
+    })
+
+    figtest.test("bool in f-string", fn() {
+        figtest.assertEq(f"{true}", "true")
+        figtest.assertEq(f"{false}", "false")
+    })
+
+    figtest.test("null in f-string", fn() {
+        figtest.assertEq(f"{null}", "null")
+    })
+})
+
+figtest.describe("f-string edge cases", fn() {
+    figtest.test("empty interpolation text around", fn() {
+        let name = "FigC"
+        figtest.assertEq(f"{name}", "FigC")
+    })
+
+    figtest.test("multiple interpolations", fn() {
+        let a = 1
+        let b = 2
+        let c = 3
+        figtest.assertEq(f"{a}-{b}-{c}", "1-2-3")
+    })
+
+    figtest.test("no interpolation is just string", fn() {
+        figtest.assertEq(f"hello world", "hello world")
+    })
+})

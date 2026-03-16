@@ -1,0 +1,82 @@
+use figtest
+use arrays
+
+figtest.describe("object rename destructuring", fn() {
+    figtest.test("basic rename {key: alias}", fn() {
+        let {name: n, version: v} = {name: "FigC", version: 2}
+        figtest.assertEq(n, "FigC")
+        figtest.assertEq(v, 2)
+    })
+
+    figtest.test("rename with rest", fn() {
+        let {a: va, ...remaining} = {a: 1, b: 2, c: 3}
+        figtest.assertEq(va, 1)
+        figtest.assertEq(remaining.b, 2)
+        figtest.assertEq(remaining.c, 3)
+    })
+})
+
+figtest.describe("nested list destructuring", fn() {
+    figtest.test("list in list [p, [q, r]]", fn() {
+        let [p, [q, r]] = [1, [2, 3]]
+        figtest.assertEq(p, 1)
+        figtest.assertEq(q, 2)
+        figtest.assertEq(r, 3)
+    })
+
+    figtest.test("deep nesting [d1, [d2, [d3, d4]]]", fn() {
+        let [d1, [d2, [d3, d4]]] = [1, [2, [3, 4]]]
+        figtest.assertEq(d1, 1)
+        figtest.assertEq(d2, 2)
+        figtest.assertEq(d3, 3)
+        figtest.assertEq(d4, 4)
+    })
+})
+
+figtest.describe("nested object destructuring", fn() {
+    figtest.test("object in object", fn() {
+        let {user: {uname, age}} = {user: {uname: "Carlos", age: 30}}
+        figtest.assertEq(uname, "Carlos")
+        figtest.assertEq(age, 30)
+    })
+})
+
+figtest.describe("mixed nesting", fn() {
+    figtest.test("list inside object {coords: [cx, cy]}", fn() {
+        let {coords: [cx, cy]} = {coords: [10, 20]}
+        figtest.assertEq(cx, 10)
+        figtest.assertEq(cy, 20)
+    })
+
+    figtest.test("object inside list [id, {label}]", fn() {
+        let [id, {label}] = [42, {label: "hello"}]
+        figtest.assertEq(id, 42)
+        figtest.assertEq(label, "hello")
+    })
+})
+
+figtest.describe("fewer elements defaults to null", fn() {
+    figtest.test("missing list element becomes null", fn() {
+        let [x, y, z] = [10, 20]
+        figtest.assertEq(x, 10)
+        figtest.assertEq(y, 20)
+        figtest.assertEq(z, null)
+    })
+})
+
+figtest.describe("rest element destructuring", fn() {
+    figtest.test("list rest [...rest]", fn() {
+        let [first, ...rest] = [1, 2, 3, 4, 5]
+        figtest.assertEq(first, 1)
+        figtest.assertEq(arrays.len(rest), 4)
+        figtest.assertEq(rest[0], 2)
+        figtest.assertEq(rest[3], 5)
+    })
+
+    figtest.test("object rest with rename", fn() {
+        let {lang: language, ...extras} = {lang: "C", year: 2025, fast: true}
+        figtest.assertEq(language, "C")
+        figtest.assertEq(extras.year, 2025)
+        figtest.assertEq(extras.fast, true)
+    })
+})

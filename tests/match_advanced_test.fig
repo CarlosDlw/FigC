@@ -1,0 +1,124 @@
+use figtest
+
+figtest.describe("match as expression", fn() {
+    figtest.test("assign match result to variable", fn() {
+        let val = 1
+        let result = match val {
+            1 => "one"
+            2 => "two"
+            _ => "other"
+        }
+        figtest.assertEq(result, "one")
+    })
+
+    figtest.test("match expression with wildcard", fn() {
+        let val = 99
+        let result = match val {
+            1 => "one"
+            _ => "other"
+        }
+        figtest.assertEq(result, "other")
+    })
+})
+
+figtest.describe("match with computed patterns", fn() {
+    figtest.test("expression in arm pattern", fn() {
+        let val = 10
+        let result = match val {
+            2 + 3 => "five"
+            5 * 2 => "ten"
+            _ => "other"
+        }
+        figtest.assertEq(result, "ten")
+    })
+})
+
+figtest.describe("match on booleans and null", fn() {
+    figtest.test("match true", fn() {
+        let flag = true
+        let result = match flag {
+            true => "yes"
+            false => "no"
+            _ => "unknown"
+        }
+        figtest.assertEq(result, "yes")
+    })
+
+    figtest.test("match false", fn() {
+        let flag = false
+        let result = match flag {
+            true => "yes"
+            false => "no"
+            _ => "unknown"
+        }
+        figtest.assertEq(result, "no")
+    })
+
+    figtest.test("match null", fn() {
+        let val = null
+        let result = match val {
+            null => "nothing"
+            _ => "something"
+        }
+        figtest.assertEq(result, "nothing")
+    })
+})
+
+figtest.describe("match with multiple values per arm", fn() {
+    figtest.test("comma-separated patterns", fn() {
+        let n = 5
+        let result = match n {
+            1, 3, 5 => "odd"
+            2, 4, 6 => "even"
+            _ => "other"
+        }
+        figtest.assertEq(result, "odd")
+    })
+
+    figtest.test("multi-pattern with strings", fn() {
+        let fruit = "banana"
+        let result = match fruit {
+            "apple", "pear" => "pome"
+            "banana", "mango" => "tropical"
+            _ => "other"
+        }
+        figtest.assertEq(result, "tropical")
+    })
+
+    figtest.test("season from month number", fn() {
+        let month = 7
+        let season = match month {
+            12, 1, 2 => "summer"
+            3, 4, 5 => "autumn"
+            6, 7, 8 => "winter"
+            9, 10, 11 => "spring"
+            _ => "invalid"
+        }
+        figtest.assertEq(season, "winter")
+    })
+})
+
+figtest.describe("match on strings", fn() {
+    figtest.test("string match", fn() {
+        let lang = "fig"
+        let result = match lang {
+            "python" => "snake"
+            "fig" => "figo"
+            _ => "unknown"
+        }
+        figtest.assertEq(result, "figo")
+    })
+})
+
+figtest.describe("match with block arms", fn() {
+    figtest.test("block arm executes correctly", fn() {
+        let x = 2
+        let flag = false
+        match x {
+            1 => { flag = false }
+            2 => { flag = true }
+            _ => { flag = false }
+        }
+        figtest.assertEq(flag, true)
+    })
+})

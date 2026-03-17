@@ -110,6 +110,11 @@ fn add(a, b) {
     return a + b
 }
 
+## @return Point
+fn origin() {
+    return Point()
+}
+
 ## @type string
 let VERSION = "1.0.0"
 ```

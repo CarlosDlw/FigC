@@ -367,16 +367,19 @@ void fig_value_free(FigValue *v) {
     }
     if (IS_STRUCT_DEF(*v)) {
         FigStructDef *def = AS_STRUCT_DEF(*v);
-        for (int i = 0; i < def->field_count; i++)
-            fig_free(def->field_names[i]);
-        fig_free(def->field_names);
-        fig_free(def->field_defaults);
-        for (int i = 0; i < def->method_count; i++)
-            fig_free(def->method_names[i]);
-        fig_free(def->method_names);
-        fig_free(def->method_nodes);
-        fig_free(def->name);
-        fig_free(def);
+        def->ref_count--;
+        if (def->ref_count <= 0) {
+            for (int i = 0; i < def->field_count; i++)
+                fig_free(def->field_names[i]);
+            fig_free(def->field_names);
+            fig_free(def->field_defaults);
+            for (int i = 0; i < def->method_count; i++)
+                fig_free(def->method_names[i]);
+            fig_free(def->method_names);
+            fig_free(def->method_nodes);
+            fig_free(def->name);
+            fig_free(def);
+        }
         *v = FIG_VAL_NULL;
         return;
     }
@@ -527,6 +530,7 @@ FigValue fig_value_copy(FigValue v) {
         return v;
     }
     if (IS_STRUCT_DEF(v)) {
+        AS_STRUCT_DEF(v)->ref_count++;
         return v;
     }
     if (IS_INSTANCE(v)) {

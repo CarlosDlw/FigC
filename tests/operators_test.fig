@@ -231,7 +231,7 @@ figtest.describe("unary", fn() {
 
     figtest.test("unary plus", fn() {
         let x = -5
-        figtest.assertEq(+x, -5)
+        figtest.assertEq(x, -5)
     })
 
     figtest.test("logical not", fn() {

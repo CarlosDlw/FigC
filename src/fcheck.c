@@ -40,6 +40,8 @@ typedef struct {
     int ignore_unused;   /* 1 = ## @ignore_unused docstring active */
     const char *current_fn;
     const char *current_struct;
+    FigType fn_return_type;         /* tracked return type of current fn */
+    const char *fn_return_struct;   /* struct name if returns instance */
     SymTable symbols;
 } CheckCtx;
 
@@ -47,6 +49,8 @@ typedef struct {
 static FigType check_expr(FigNode *node, CheckCtx *ctx);
 static void check_node(FigNode *node, CheckCtx *ctx);
 static void check_block(FigNode *node, CheckCtx *ctx);
+static FigType check_fn(FigNode *node, CheckCtx *ctx,
+                         const char **out_struct_name);
 
 /* ================================================================
 **  Symbol Table
@@ -91,6 +95,8 @@ static SymEntry *sym_declare(SymTable *st, const char *name, SymKind kind,
     e->initialized = 0;
     e->fn_min_argc = 0;
     e->fn_max_argc = 0;
+    e->return_type = TYPE_UNKNOWN;
+    e->return_struct_name = NULL;
     e->field_count = 0;
     e->fields_with_defaults = 0;
     e->field_names = NULL;
@@ -148,6 +154,7 @@ static void sym_pop_scope(SymTable *st, CheckCtx *ctx) {
     while (e) {
         SymEntry *next = e->next;
         fig_free(e->name);
+        fig_free(e->return_struct_name);
         fig_free(e->field_names);
         fig_free(e->method_names);
         fig_free(e->variant_names);
@@ -165,6 +172,7 @@ static void sym_free_all(SymTable *st) {
         while (e) {
             SymEntry *next = e->next;
             fig_free(e->name);
+            fig_free(e->return_struct_name);
             fig_free(e->field_names);
             fig_free(e->method_names);
             fig_free(e->variant_names);
@@ -925,24 +933,42 @@ static FigType docstring_parse_type(const char *type_str) {
     if (strcmp(type_str, "list") == 0)   return TYPE_LIST;
     if (strcmp(type_str, "object") == 0) return TYPE_OBJECT;
     if (strcmp(type_str, "null") == 0)   return TYPE_NULL;
+    if (strcmp(type_str, "fn") == 0)     return TYPE_FUNCTION;
     if (strcmp(type_str, "any") == 0)    return TYPE_UNKNOWN;
     return (FigType)-1; /* invalid */
 }
 
+static FigType docstring_extract_return_ex(const char *doc,
+                                            char **out_struct_name);
+
 static FigType docstring_extract_return(const char *doc) {
+    return docstring_extract_return_ex(doc, NULL);
+}
+
+static FigType docstring_extract_return_ex(const char *doc,
+                                            char **out_struct_name) {
+    if (out_struct_name) *out_struct_name = NULL;
     if (!doc) return TYPE_UNKNOWN;
     const char *p = doc;
     while (*p) {
         if (*p == '@' && strncmp(p, "@return ", 8) == 0) {
             p += 8;
             while (*p == ' ') p++;
-            char type_buf[32];
+            char type_buf[128];
             int i = 0;
-            while (*p && *p != '\n' && *p != ' ' && i < 31)
+            while (*p && *p != '\n' && *p != ' ' && i < 127)
                 type_buf[i++] = *p++;
             type_buf[i] = '\0';
             FigType t = docstring_parse_type(type_buf);
-            return t == (FigType)-1 ? TYPE_UNKNOWN : t;
+            if (t != (FigType)-1)
+                return t;
+            /* Not a primitive type — treat as struct name (e.g. @return Point) */
+            if (i > 0 && type_buf[0] >= 'A' && type_buf[0] <= 'Z') {
+                if (out_struct_name)
+                    *out_struct_name = fig_strdup(type_buf);
+                return TYPE_INSTANCE;
+            }
+            return TYPE_UNKNOWN;
         }
         while (*p && *p != '\n') p++;
         if (*p == '\n') p++;
@@ -979,7 +1005,8 @@ static void check_docstring(const char *doc, FigNode *fn_node,
             type_buf[ti] = '\0';
 
             /* Validate type name */
-            if (ti > 0 && docstring_parse_type(type_buf) == (FigType)-1) {
+            if (ti > 0 && docstring_parse_type(type_buf) == (FigType)-1 &&
+                !(type_buf[0] >= 'A' && type_buf[0] <= 'Z')) {
                 fig_warning_report(ctx->source, ctx->filename,
                     fn_node->line, fn_node->col,
                     "docstring: unknown type '%s' for param '%s'",
@@ -1011,7 +1038,8 @@ static void check_docstring(const char *doc, FigNode *fn_node,
             while (*p && *p != '\n' && *p != ' ' && ti < 31)
                 type_buf[ti++] = *p++;
             type_buf[ti] = '\0';
-            if (ti > 0 && docstring_parse_type(type_buf) == (FigType)-1) {
+            if (ti > 0 && docstring_parse_type(type_buf) == (FigType)-1 &&
+                !(type_buf[0] >= 'A' && type_buf[0] <= 'Z')) {
                 fig_warning_report(ctx->source, ctx->filename,
                     fn_node->line, fn_node->col,
                     "docstring: unknown return type '%s'", type_buf);
@@ -1361,7 +1389,8 @@ static void check_null_operation(FigNode *node, FigType left, FigType right,
 **  Function Checking Helper (shared by FN_DECL, FN_EXPR, ASYNC_FN)
 ** ================================================================ */
 
-static void check_fn(FigNode *node, CheckCtx *ctx) {
+static FigType check_fn(FigNode *node, CheckCtx *ctx,
+                         const char **out_struct_name) {
     /* Check for duplicate parameters */
     for (int i = 0; i < node->as.fn.param_count; i++) {
         for (int j = 0; j < i; j++) {
@@ -1393,10 +1422,14 @@ static void check_fn(FigNode *node, CheckCtx *ctx) {
     int prev_loop = ctx->in_loop;
     int prev_fn = ctx->in_function;
     const char *prev_fn_name = ctx->current_fn;
+    FigType prev_ret_type = ctx->fn_return_type;
+    const char *prev_ret_struct = ctx->fn_return_struct;
 
     ctx->in_loop = 0;
     ctx->in_function = 1;
     ctx->current_fn = node->as.fn.name;
+    ctx->fn_return_type = TYPE_UNKNOWN;
+    ctx->fn_return_struct = NULL;
 
     /* Push scope for parameters */
     sym_push_scope(&ctx->symbols);
@@ -1425,13 +1458,49 @@ static void check_fn(FigNode *node, CheckCtx *ctx) {
     /* Check body */
     check_block(node->as.fn.body, ctx);
 
+    /* Take ownership of the strdup'd return struct name */
+    char *saved_return_struct = (char *)ctx->fn_return_struct;
+    ctx->fn_return_struct = NULL;
+
     /* Pop parameter scope */
     sym_pop_scope(&ctx->symbols, ctx);
+
+    /* Capture inferred return type before restoring */
+    FigType inferred_ret = ctx->fn_return_type;
+    const char *inferred_struct = saved_return_struct;
+
+    /* Use @return docstring as fallback */
+    if (inferred_ret == TYPE_UNKNOWN && node->as.fn.docstring) {
+        char *doc_struct = NULL;
+        FigType doc_ret = docstring_extract_return_ex(node->as.fn.docstring,
+                                                       &doc_struct);
+        if (doc_ret != TYPE_UNKNOWN) {
+            inferred_ret = doc_ret;
+            if (doc_ret == TYPE_INSTANCE && doc_struct && !inferred_struct) {
+                fig_free(saved_return_struct);
+                saved_return_struct = doc_struct;
+                inferred_struct = saved_return_struct;
+            } else {
+                fig_free(doc_struct);
+            }
+        } else {
+            fig_free(doc_struct);
+        }
+    }
+
+    if (out_struct_name)
+        *out_struct_name = inferred_struct;
+    else
+        fig_free(saved_return_struct);
 
     /* Restore context */
     ctx->in_loop = prev_loop;
     ctx->in_function = prev_fn;
     ctx->current_fn = prev_fn_name;
+    ctx->fn_return_type = prev_ret_type;
+    ctx->fn_return_struct = prev_ret_struct;
+
+    return inferred_ret;
 }
 
 /* ================================================================
@@ -1733,7 +1802,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                     report_argc_error(ctx, node->line, node->col, name,
                         e->fn_min_argc, e->fn_max_argc, argc);
                 }
-                return TYPE_UNKNOWN;
+                return e->return_type;
             } else if (e->kind == SYM_STRUCT) {
                 /* Struct constructor arg count validation (3.5) */
                 if (!has_spread && (e->fn_min_argc > 0 || e->fn_max_argc > 0)) {
@@ -2048,7 +2117,7 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
 
         /* Anonymous function */
         case NODE_FN_EXPR:
-            check_fn(node, ctx);
+            check_fn(node, ctx, NULL);
             return TYPE_FUNCTION;
 
         /* Await */
@@ -2341,15 +2410,6 @@ static void check_destr_pattern(FigNode *pattern, CheckCtx *ctx,
             ctx->warnings++;
         }
         if (!existing) {
-            SymEntry *outer = sym_lookup(&ctx->symbols, name);
-            if (outer && outer->kind == SYM_VAR) {
-                fig_warning_report(ctx->source, ctx->filename, line, col,
-                    "variable '%s' shadows variable from outer scope "
-                    "(line %d)", name, outer->line);
-                ctx->warnings++;
-            }
-        }
-        if (!existing) {
             SymEntry *e = sym_declare(&ctx->symbols, name,
                                       SYM_VAR, TYPE_UNKNOWN, line, col);
             e->initialized = 1;
@@ -2421,18 +2481,6 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 ctx->warnings++;
             }
 
-            /* Check shadowing of outer scope variable */
-            if (!existing) {
-                SymEntry *outer = sym_lookup(&ctx->symbols, node->as.let.name);
-                if (outer && outer->kind == SYM_VAR) {
-                    fig_warning_report(ctx->source, ctx->filename,
-                        node->line, node->as.let.name_col,
-                        "variable '%s' shadows variable from outer scope "
-                        "(line %d)", node->as.let.name, outer->line);
-                    ctx->warnings++;
-                }
-            }
-
             /* Validate @type in docstring */
             if (node->as.let.docstring) {
                 const char *r = strstr(node->as.let.docstring, "@type");
@@ -2445,7 +2493,8 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                         type_buf[ti++] = *s++;
                     type_buf[ti] = '\0';
                     if (ti > 0 &&
-                        docstring_parse_type(type_buf) == (FigType)-1) {
+                        docstring_parse_type(type_buf) == (FigType)-1 &&
+                        !(type_buf[0] >= 'A' && type_buf[0] <= 'Z')) {
                         fig_warning_report(ctx->source, ctx->filename,
                             node->line, node->col,
                             "docstring: unknown type '%s' for @type",
@@ -2467,6 +2516,19 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                                           SYM_VAR, init_type, node->line,
                                           node->as.let.name_col);
                 e->initialized = (node->as.let.init != NULL);
+                /* If initialized with a struct constructor, record the name */
+                if (init_type == TYPE_INSTANCE && node->as.let.init &&
+                    node->as.let.init->type == NODE_CALL &&
+                    node->as.let.init->as.call.name) {
+                    SymEntry *se = sym_lookup(&ctx->symbols,
+                        node->as.let.init->as.call.name);
+                    if (se && se->kind == SYM_STRUCT) {
+                        const char *sn = node->as.let.init->as.call.name;
+                        size_t slen = strlen(sn);
+                        e->return_struct_name = fig_alloc(slen + 1);
+                        memcpy(e->return_struct_name, sn, slen + 1);
+                    }
+                }
             }
             break;
         }
@@ -2646,12 +2708,29 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             }
             if (node->as.fn.docstring)
                 check_docstring(node->as.fn.docstring, node, ctx);
-            check_fn(node, ctx);
+
+            {
+                const char *ret_struct = NULL;
+                FigType ret = check_fn(node, ctx, &ret_struct);
+                /* Update SymEntry with inferred return type */
+                if (node->as.fn.name) {
+                    SymEntry *fe = sym_lookup(&ctx->symbols, node->as.fn.name);
+                    if (fe && fe->kind == SYM_FN) {
+                        fe->return_type = ret;
+                        if (ret_struct) {
+                            size_t slen = strlen(ret_struct);
+                            fe->return_struct_name = fig_alloc(slen + 1);
+                            memcpy(fe->return_struct_name, ret_struct, slen + 1);
+                        }
+                    }
+                }
+                fig_free((char *)ret_struct);
+            }
             break;
         }
 
         case NODE_FN_EXPR:
-            check_fn(node, ctx);
+            check_fn(node, ctx, NULL);
             break;
 
         case NODE_RETURN:
@@ -2660,7 +2739,31 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                     "'return' used outside of a function");
                 ctx->errors++;
             }
-            check_expr(node->as.return_stmt.value, ctx);
+            if (node->as.return_stmt.value) {
+                FigType rt = check_expr(node->as.return_stmt.value, ctx);
+                /* Track return type for the current function */
+                if (ctx->fn_return_type == TYPE_UNKNOWN && rt != TYPE_UNKNOWN) {
+                    ctx->fn_return_type = rt;
+                    /* If returning a struct constructor call, capture the name */
+                    if (rt == TYPE_INSTANCE &&
+                        node->as.return_stmt.value->type == NODE_CALL) {
+                        ctx->fn_return_struct =
+                            fig_strdup(node->as.return_stmt.value->as.call.name);
+                    }
+                    /* If returning an identifier that holds an instance */
+                    if (rt == TYPE_INSTANCE &&
+                        node->as.return_stmt.value->type == NODE_IDENT) {
+                        SymEntry *re = sym_lookup(&ctx->symbols,
+                            node->as.return_stmt.value->as.name);
+                        if (re && re->return_struct_name)
+                            ctx->fn_return_struct = fig_strdup(re->return_struct_name);
+                    }
+                }
+            } else {
+                check_expr(NULL, ctx);
+                if (ctx->fn_return_type == TYPE_UNKNOWN)
+                    ctx->fn_return_type = TYPE_NULL;
+            }
             break;
 
         /* ---- Structs (Phase 3) ---- */
@@ -2788,7 +2891,7 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
             const char *prev_struct = ctx->current_struct;
             ctx->current_struct = node->as.struct_decl.name;
             for (int i = 0; i < node->as.struct_decl.method_count; i++) {
-                check_fn(node->as.struct_decl.methods[i], ctx);
+                check_fn(node->as.struct_decl.methods[i], ctx, NULL);
             }
             ctx->current_struct = prev_struct;
             break;
@@ -3155,7 +3258,22 @@ static void check_node(FigNode *node, CheckCtx *ctx) {
                 check_docstring(node->as.fn.docstring, node, ctx);
             int prev_async = ctx->in_async;
             ctx->in_async = 1;
-            check_fn(node, ctx);
+            {
+                const char *ret_struct_a = NULL;
+                FigType ret_a = check_fn(node, ctx, &ret_struct_a);
+                if (node->as.fn.name) {
+                    SymEntry *fe = sym_lookup(&ctx->symbols, node->as.fn.name);
+                    if (fe && fe->kind == SYM_FN) {
+                        fe->return_type = ret_a;
+                        if (ret_struct_a) {
+                            size_t slen = strlen(ret_struct_a);
+                            fe->return_struct_name = fig_alloc(slen + 1);
+                            memcpy(fe->return_struct_name, ret_struct_a, slen + 1);
+                        }
+                    }
+                }
+                fig_free((char *)ret_struct_a);
+            }
             ctx->in_async = prev_async;
             break;
         }
@@ -3321,6 +3439,8 @@ CheckResult fig_check_ex(FigNode *program, const char *source,
     ctx.ignore_unused = (source && strncmp(source, "## @ignore_unused", 17) == 0);
     ctx.current_fn = NULL;
     ctx.current_struct = NULL;
+    ctx.fn_return_type = TYPE_UNKNOWN;
+    ctx.fn_return_struct = NULL;
     ctx.symbols.current = NULL;
 
     /* Push global scope and register builtins */
@@ -3369,6 +3489,8 @@ CheckResult fig_check_module(FigNode *program, const char *source,
     ctx.ignore_unused = (source && strncmp(source, "## @ignore_unused", 17) == 0);
     ctx.current_fn = NULL;
     ctx.current_struct = NULL;
+    ctx.fn_return_type = TYPE_UNKNOWN;
+    ctx.fn_return_struct = NULL;
     ctx.symbols.current = NULL;
 
     sym_push_scope(&ctx.symbols);
@@ -3397,6 +3519,90 @@ CheckResult fig_check_module(FigNode *program, const char *source,
 int fig_check(FigNode *program, const char *source, const char *filename) {
     CheckResult result = fig_check_ex(program, source, filename);
     return result.errors;
+}
+
+/* ---- LSP check: returns symbol table for type resolution ---- */
+
+LspCheckResult fig_check_lsp(FigNode *program, const char *source,
+                              const char *filename) {
+    file_mod_registry_reset();
+
+    CheckCtx ctx;
+    ctx.source = source;
+    ctx.filename = filename;
+    ctx.errors = 0;
+    ctx.warnings = 0;
+    ctx.in_loop = 0;
+    ctx.in_function = 0;
+    ctx.in_async = 1;
+    ctx.is_module = 0;
+    ctx.ignore_unused = 1;  /* suppress unused warnings in LSP mode */
+    ctx.current_fn = NULL;
+    ctx.current_struct = NULL;
+    ctx.fn_return_type = TYPE_UNKNOWN;
+    ctx.fn_return_struct = NULL;
+    ctx.symbols.current = NULL;
+
+    sym_push_scope(&ctx.symbols);
+    register_builtins(&ctx.symbols);
+
+    {
+        SymEntry *pd = sym_declare(&ctx.symbols, "__pkg_dir",
+                                   SYM_VAR, TYPE_STRING, 0, 0);
+        pd->initialized = 1;
+        pd->used = 1;
+    }
+
+    check_node(program, &ctx);
+
+    /* Extract top-level symbols before destroying */
+    LspCheckResult lr;
+    lr.result.errors = ctx.errors;
+    lr.result.warnings = ctx.warnings;
+    lr.symbols = NULL;
+    lr.symbol_count = 0;
+
+    if (ctx.symbols.current) {
+        /* Count user symbols (skip builtins at line 0) */
+        int count = 0;
+        for (SymEntry *e = ctx.symbols.current->entries; e; e = e->next) {
+            if (e->line > 0 || e->kind == SYM_MODULE)
+                count++;
+        }
+        if (count > 0) {
+            lr.symbols = malloc(count * sizeof(LspSymbol));
+            int idx = 0;
+            for (SymEntry *e = ctx.symbols.current->entries; e; e = e->next) {
+                if (e->line <= 0 && e->kind != SYM_MODULE) continue;
+                LspSymbol *ls = &lr.symbols[idx++];
+                ls->name = strdup(e->name);
+                ls->kind = e->kind;
+                ls->type = e->type;
+                ls->return_type = e->return_type;
+                ls->return_struct_name = e->return_struct_name
+                    ? strdup(e->return_struct_name) : NULL;
+                ls->line = e->line;
+                ls->col = e->col;
+            }
+            lr.symbol_count = idx;
+        }
+    }
+
+    /* Clean up checker state */
+    sym_free_all(&ctx.symbols);
+
+    return lr;
+}
+
+void fig_lsp_result_free(LspCheckResult *r) {
+    if (!r) return;
+    for (int i = 0; i < r->symbol_count; i++) {
+        free(r->symbols[i].name);
+        free(r->symbols[i].return_struct_name);
+    }
+    free(r->symbols);
+    r->symbols = NULL;
+    r->symbol_count = 0;
 }
 
 /* ---- Accessor functions for LSP ---- */

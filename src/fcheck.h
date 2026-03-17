@@ -35,6 +35,8 @@ typedef struct SymEntry {
     int initialized;    /* does this symbol have an initial value? */
     int fn_min_argc;    /* for SYM_FN: minimum arg count */
     int fn_max_argc;    /* for SYM_FN: maximum arg count (-1 = variadic) */
+    FigType return_type;      /* for SYM_FN: inferred return type */
+    char *return_struct_name; /* for SYM_FN: struct name if returns instance */
     int field_count;    /* for SYM_STRUCT: number of fields */
     int fields_with_defaults; /* for SYM_STRUCT: fields that have defaults */
     char **field_names;       /* for SYM_STRUCT: field name array */
@@ -90,6 +92,23 @@ typedef struct {
     int warnings;
 } CheckResult;
 
+/* --- LSP symbol info (flat, exported) --- */
+typedef struct {
+    char *name;
+    SymKind kind;
+    FigType type;
+    FigType return_type;
+    char *return_struct_name;
+    int line;
+    int col;
+} LspSymbol;
+
+typedef struct {
+    CheckResult result;
+    LspSymbol *symbols;
+    int symbol_count;
+} LspCheckResult;
+
 /* Validate the AST. Returns number of errors found. */
 int fig_check(FigNode *program, const char *source, const char *filename);
 
@@ -100,6 +119,13 @@ CheckResult fig_check_ex(FigNode *program, const char *source,
 /* Validate a module file (suppresses top-level unused warnings). */
 CheckResult fig_check_module(FigNode *program, const char *source,
                               const char *filename);
+
+/* Check and return type info for LSP. Caller must call fig_lsp_result_free(). */
+LspCheckResult fig_check_lsp(FigNode *program, const char *source,
+                              const char *filename);
+
+/* Free LSP check result */
+void fig_lsp_result_free(LspCheckResult *r);
 
 /* Accessor functions for LSP */
 const FnSignature      *fig_get_builtin_sigs(int *count);

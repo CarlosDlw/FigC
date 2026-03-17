@@ -360,7 +360,24 @@ Tags:
 | `@param`  | `@param name type desc`   | Document parameter |
 | `@return` | `@return type desc`       | Document return    |
 
-Valid types: `int`, `float`, `string`, `bool`, `list`, `object`, `null`, `any`.
+Valid types: `int`, `float`, `string`, `bool`, `list`, `object`, `null`, `fn`, `any`.
+
+Struct names (capitalized identifiers like `Point`, `User`) are also valid as types — both in `@return` and `@param`. When `@return` specifies a struct name, the checker infers the return type as an instance of that struct.
+
+```fig
+struct Point { x=0, y=0 }
+
+## Creates a new point.
+## @param px int X coordinate
+## @param py int Y coordinate
+## @return Point
+fn make_point(px, py) {
+    let p = Point()
+    p.x = px
+    p.y = py
+    return p
+}
+```
 
 The static checker validates that `@param` names match actual parameters and that types are valid. Docstrings are only supported on named functions.
 

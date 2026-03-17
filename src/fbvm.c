@@ -936,6 +936,7 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
             FigNode *node = (FigNode *)(uintptr_t)chunk->constants[instr->arg];
             FigStructDef *def = fig_alloc(sizeof(FigStructDef));
             def->obj_type = OBJ_STRUCT_DEF;
+            def->ref_count = 1;
             def->name = fig_strdup(node->as.struct_decl.name);
             def->field_count = node->as.struct_decl.field_count;
             def->field_names = fig_alloc(sizeof(char*) * (def->field_count > 0 ? def->field_count : 1));

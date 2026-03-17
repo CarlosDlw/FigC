@@ -27,6 +27,19 @@
 #include "ferror.h"
 #include "fregistry.h"
 
+/* Forward declarations */
+static const LspSymbol *lsp_sym_find(const LspCheckResult *lr,
+                                      const char *name);
+static char *read_file_contents(const char *path);
+static char *resolve_file_module_path(FigNode *prog, const char *mod,
+                                       const char *current_path);
+static char *resolve_third_party_path(FigNode *prog, const char *mod);
+static FigNode *load_use_module_checked(FigNode *prog, const char *mod_name,
+                                         const char *cur_path, char **out_src,
+                                         LspCheckResult *out_lr);
+static FigNode *find_fn_return_object(FigNode *prog, const char *fn_name,
+                                       int max_depth);
+
 /* ================================================================
 **  JSON Utilities
 ** ================================================================ */
@@ -919,6 +932,10 @@ static void emit_object_keys(FigNode *obj, const char *prefix,
     }
 }
 
+/* Forward declarations for helpers defined later */
+static FigNode *find_local_let_node(FigNode *node, const char *name);
+static FigNode *find_for_in_var_node(FigNode *node, const char *name);
+
 /* Find a struct declaration by name in a program */
 static FigNode *find_struct_decl(FigNode *prog, const char *name) {
     if (!prog || prog->type != NODE_PROGRAM) return NULL;
@@ -931,9 +948,12 @@ static FigNode *find_struct_decl(FigNode *prog, const char *name) {
     return NULL;
 }
 
-/* Complete struct fields/methods, enum variants, or object keys after dot */
+/* Complete struct fields/methods, enum variants, or object keys after dot.
+** cur_prog/cur_path are the main program context for cross-file resolution. */
 static void collect_dot_user(FigNode *prog, const char *mod,
-                             const char *prefix, Buf *b, int *first) {
+                             const char *prefix, Buf *b, int *first,
+                             const LspCheckResult *lr,
+                             FigNode *cur_prog, const char *cur_path) {
     if (!prog || prog->type != NODE_PROGRAM) return;
 
     for (int i = 0; i < prog->as.program.count; i++) {
@@ -975,6 +995,94 @@ static void collect_dot_user(FigNode *prog, const char *mod,
                     emit_struct_members(sd, prefix, b, first);
                     return;
                 }
+                /* Use checker: fn returning struct instance */
+                if (lr) {
+                    const LspSymbol *sym = lsp_sym_find(lr,
+                                                         init->as.call.name);
+                    if (sym && sym->return_type == TYPE_INSTANCE &&
+                        sym->return_struct_name) {
+                        sd = find_struct_decl(prog, sym->return_struct_name);
+                        if (sd) {
+                            emit_struct_members(sd, prefix, b, first);
+                            return;
+                        }
+                    }
+                }
+                /* Function returning an object literal or struct */
+                FigNode *ret_obj = find_fn_return_object(prog,
+                                                          init->as.call.name, 4);
+                if (ret_obj) {
+                    if (ret_obj->type == NODE_OBJECT_LIT) {
+                        emit_object_keys(ret_obj, prefix, b, first);
+                        return;
+                    }
+                    if (ret_obj->type == NODE_CALL &&
+                        ret_obj->as.call.name) {
+                        FigNode *rsd = find_struct_decl(prog,
+                            ret_obj->as.call.name);
+                        if (rsd) {
+                            emit_struct_members(rsd, prefix, b, first);
+                            return;
+                        }
+                    }
+                }
+            }
+
+            /* Cross-file: let x = lib.func() → resolve via module checker */
+            if (init->type == NODE_METHOD_CALL &&
+                init->as.method_call.object &&
+                init->as.method_call.object->type == NODE_IDENT &&
+                init->as.method_call.name && cur_prog && cur_path) {
+                const char *mod_alias = init->as.method_call.object->as.name;
+                const char *fn_name = init->as.method_call.name;
+                char *ext_src = NULL;
+                LspCheckResult ext_lr = {0};
+                FigNode *ext_prog = load_use_module_checked(
+                    cur_prog, mod_alias, cur_path, &ext_src, &ext_lr);
+                if (ext_prog) {
+                    /* Direct: call name == struct name */
+                    FigNode *sd = find_struct_decl(ext_prog, fn_name);
+                    if (!sd) {
+                        const LspSymbol *sym = lsp_sym_find(&ext_lr, fn_name);
+                        if (sym && sym->return_type == TYPE_INSTANCE &&
+                            sym->return_struct_name)
+                            sd = find_struct_decl(ext_prog, sym->return_struct_name);
+                    }
+                    if (sd) {
+                        emit_struct_members(sd, prefix, b, first);
+                        fig_node_free(ext_prog);
+                        fig_lsp_result_free(&ext_lr);
+                        free(ext_src);
+                        return;
+                    }
+                    /* Function returning an object literal in ext module */
+                    FigNode *ret_obj = find_fn_return_object(ext_prog,
+                                                              fn_name, 4);
+                    if (ret_obj) {
+                        if (ret_obj->type == NODE_OBJECT_LIT) {
+                            emit_object_keys(ret_obj, prefix, b, first);
+                            fig_node_free(ext_prog);
+                            fig_lsp_result_free(&ext_lr);
+                            free(ext_src);
+                            return;
+                        }
+                        if (ret_obj->type == NODE_CALL &&
+                            ret_obj->as.call.name) {
+                            FigNode *rsd = find_struct_decl(ext_prog,
+                                ret_obj->as.call.name);
+                            if (rsd) {
+                                emit_struct_members(rsd, prefix, b, first);
+                                fig_node_free(ext_prog);
+                                fig_lsp_result_free(&ext_lr);
+                                free(ext_src);
+                                return;
+                            }
+                        }
+                    }
+                }
+                fig_node_free(ext_prog);
+                fig_lsp_result_free(&ext_lr);
+                free(ext_src);
             }
 
             /* let x = { key: val, ... } → object literal */
@@ -1199,9 +1307,116 @@ static FigNode *object_lookup_key(FigNode *obj, const char *key) {
     return NULL;
 }
 
+/* Given a struct constructor call (NODE_CALL) and a field name, return the
+** argument value passed for that field. E.g. Point(1,2) + "x" → arg[0].
+** Requires the program AST to find the struct declaration. */
+static FigNode *struct_field_value(FigNode *prog, FigNode *call_node,
+                                    const char *field_name) {
+    if (!call_node || call_node->type != NODE_CALL || !call_node->as.call.name)
+        return NULL;
+    FigNode *sd = find_struct_decl(prog, call_node->as.call.name);
+    if (!sd) return NULL;
+    for (int i = 0; i < sd->as.struct_decl.field_count; i++) {
+        if (strcmp(sd->as.struct_decl.field_names[i], field_name) == 0) {
+            if (i < call_node->as.call.arg_count)
+                return call_node->as.call.args[i];
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+/* Resolve a variable name to its init node within a block's statements.
+** Handles: let x = ...; and later assignment x = ...; */
+static FigNode *resolve_var_in_stmts(FigNode **stmts, int count,
+                                      const char *name) {
+    for (int i = 0; i < count; i++) {
+        FigNode *s = stmts[i];
+        if (!s) continue;
+        if (s->type == NODE_LET && s->as.let.name &&
+            strcmp(s->as.let.name, name) == 0 && s->as.let.init)
+            return s->as.let.init;
+    }
+    return NULL;
+}
+
+/* Scan a block for return statements and resolve the returned node.
+** Follows variable references and function calls (up to max_depth).
+** Returns the init node (object literal, call, etc.) or NULL. */
+static FigNode *resolve_return_in_block(FigNode *body, FigNode *prog,
+                                         int max_depth);
+
+/* Find the object literal (or resolvable init) returned by a function.
+** Traces through variable references and nested function calls.
+** Returns an AST node (object literal, struct call, etc.) or NULL. */
+static FigNode *find_fn_return_object(FigNode *prog, const char *fn_name,
+                                       int max_depth) {
+    if (max_depth <= 0 || !prog || prog->type != NODE_PROGRAM) return NULL;
+
+    for (int i = 0; i < prog->as.program.count; i++) {
+        FigNode *s = prog->as.program.stmts[i];
+        if (!s) continue;
+        if ((s->type == NODE_FN_DECL || s->type == NODE_ASYNC_FN) &&
+            s->as.fn.name && strcmp(s->as.fn.name, fn_name) == 0 &&
+            s->as.fn.body) {
+            return resolve_return_in_block(s->as.fn.body, prog, max_depth);
+        }
+    }
+    return NULL;
+}
+
+static FigNode *resolve_return_in_block(FigNode *body, FigNode *prog,
+                                         int max_depth) {
+    if (!body || body->type != NODE_BLOCK) return NULL;
+    FigNode **stmts = body->as.block.stmts;
+    int count = body->as.block.count;
+
+    /* Scan backwards to find the last return statement */
+    for (int i = count - 1; i >= 0; i--) {
+        FigNode *s = stmts[i];
+        if (!s) continue;
+        if (s->type == NODE_RETURN && s->as.return_stmt.value) {
+            FigNode *val = s->as.return_stmt.value;
+
+            /* Direct object literal */
+            if (val->type == NODE_OBJECT_LIT) return val;
+
+            /* Variable reference: resolve within this body */
+            if (val->type == NODE_IDENT) {
+                FigNode *resolved = resolve_var_in_stmts(stmts, count,
+                                                          val->as.name);
+                if (resolved) {
+                    if (resolved->type == NODE_OBJECT_LIT) return resolved;
+                    /* Variable holds a struct constructor call */
+                    if (resolved->type == NODE_CALL && resolved->as.call.name &&
+                        find_struct_decl(prog, resolved->as.call.name))
+                        return resolved;
+                    /* Variable holds a function call result */
+                    if (resolved->type == NODE_CALL && resolved->as.call.name)
+                        return find_fn_return_object(prog, resolved->as.call.name,
+                                                      max_depth - 1);
+                }
+            }
+
+            /* Struct constructor call: return as-is */
+            if (val->type == NODE_CALL && val->as.call.name &&
+                find_struct_decl(prog, val->as.call.name))
+                return val;
+
+            /* Function call: trace into the called function */
+            if (val->type == NODE_CALL && val->as.call.name)
+                return find_fn_return_object(prog, val->as.call.name,
+                                              max_depth - 1);
+
+            return val; /* Return as-is (struct call, etc.) */
+        }
+    }
+    return NULL;
+}
+
 /* Resolve a dot chain against the program AST.
 ** chain[0] is the variable name, chain[1..n-1] are intermediate keys.
-** Returns the object literal node whose keys should be completed,
+** Returns the final resolved node (object literal, struct call, etc.)
 ** or NULL if resolution fails. */
 static FigNode *resolve_dot_chain(FigNode *prog, char chain[][128],
                                   int chain_len) {
@@ -1234,15 +1449,34 @@ static FigNode *resolve_dot_chain(FigNode *prog, char chain[][128],
     }
     if (!init) return NULL;
 
-    /* Navigate through intermediate keys */
-    for (int k = 1; k < chain_len; k++) {
-        init = object_lookup_key(init, chain[k]);
-        if (!init) return NULL;
+    /* Resolve function call to its return value (object or struct call) */
+    if (init->type == NODE_CALL && init->as.call.name) {
+        /* If it's a struct constructor, keep NODE_CALL for field navigation */
+        if (!find_struct_decl(prog, init->as.call.name)) {
+            FigNode *ret = find_fn_return_object(prog, init->as.call.name, 4);
+            if (ret) init = ret;
+        }
     }
 
-    /* Return the node if it's an object literal (completable) */
-    if (init->type == NODE_OBJECT_LIT) return init;
-    return NULL;
+    /* Navigate through intermediate keys */
+    for (int k = 1; k < chain_len; k++) {
+        /* Try object literal key lookup */
+        FigNode *next = object_lookup_key(init, chain[k]);
+        /* Try struct field value lookup */
+        if (!next)
+            next = struct_field_value(prog, init, chain[k]);
+        if (!next) return NULL;
+        init = next;
+        /* Resolve nested function call at each level */
+        if (init->type == NODE_CALL && init->as.call.name) {
+            if (!find_struct_decl(prog, init->as.call.name)) {
+                FigNode *ret = find_fn_return_object(prog, init->as.call.name, 4);
+                if (ret) init = ret;
+            }
+        }
+    }
+
+    return init;
 }
 
 /* Load and parse a file module. Caller must free *out_src and
@@ -1278,8 +1512,66 @@ static FigNode *load_file_module(FigNode *use_node, const char *cur_path,
     return mod_prog;
 }
 
-/* Try to resolve an access chain and emit object key completions.
-** Handles local variables and cross-file module imports.
+/* Load, parse, and run the checker on a module file.
+** Returns the AST and fills *out_lr with checker type info.
+** Caller must free *out_src, fig_node_free(result), fig_lsp_result_free(out_lr). */
+static FigNode *load_module_checked(const char *real_path, char **out_src,
+                                     LspCheckResult *out_lr) {
+    *out_src = NULL;
+    *out_lr = (LspCheckResult){.symbols = NULL, .symbol_count = 0};
+
+    char *src = read_file_contents(real_path);
+    if (!src) return NULL;
+
+    FigParser mp;
+    FigNode *mod_prog = fig_parse(src, real_path, &mp);
+    if (!mod_prog) { free(src); return NULL; }
+
+    *out_lr = fig_check_lsp(mod_prog, src, real_path);
+    *out_src = src;
+    return mod_prog;
+}
+
+/* Resolve a module use statement to a real path and load it with checker.
+** Returns the AST. Caller must free *out_src, fig_node_free, fig_lsp_result_free. */
+static FigNode *load_use_module_checked(FigNode *prog, const char *mod_name,
+                                         const char *cur_path, char **out_src,
+                                         LspCheckResult *out_lr) {
+    *out_src = NULL;
+    *out_lr = (LspCheckResult){.symbols = NULL, .symbol_count = 0};
+    if (!prog || prog->type != NODE_PROGRAM) return NULL;
+
+    char *real = resolve_file_module_path(prog, mod_name, cur_path);
+    if (!real)
+        real = resolve_third_party_path(prog, mod_name);
+    if (!real) return NULL;
+
+    FigNode *result = load_module_checked(real, out_src, out_lr);
+    free(real);
+    return result;
+}
+
+/* Emit completions for a resolved node: object keys, struct members, or
+** enum variants. Returns 1 if completions were emitted, 0 otherwise. */
+static int emit_resolved_completions(FigNode *prog, FigNode *node,
+                                      const char *prefix, Buf *b, int *first) {
+    if (!node) return 0;
+    if (node->type == NODE_OBJECT_LIT) {
+        emit_object_keys(node, prefix, b, first);
+        return 1;
+    }
+    if (node->type == NODE_CALL && node->as.call.name) {
+        FigNode *sd = find_struct_decl(prog, node->as.call.name);
+        if (sd) {
+            emit_struct_members(sd, prefix, b, first);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Try to resolve an access chain and emit completions (object keys,
+** struct members, etc.). Handles local variables and cross-file imports.
 ** Returns 1 if resolved, 0 otherwise. */
 static int try_chain_completion(FigNode *program, const char *text,
                                 int line, int col, const char *cur_path,
@@ -1308,18 +1600,98 @@ static int try_chain_completion(FigNode *program, const char *text,
         char *src;
         FigNode *mod_prog = load_file_module(use_node, cur_path, &src);
         if (!mod_prog) return 0;
-        FigNode *obj = resolve_dot_chain(mod_prog, chain + 1, chain_len - 1);
-        if (obj) emit_object_keys(obj, prefix, b, first);
+        FigNode *node = resolve_dot_chain(mod_prog, chain + 1, chain_len - 1);
+        int ok = emit_resolved_completions(mod_prog, node, prefix, b, first);
         fig_node_free(mod_prog);
         free(src);
-        return obj ? 1 : 0;
+        return ok;
     }
 
     /* Local: resolve full chain against current program */
-    FigNode *obj = resolve_dot_chain(program, chain, chain_len);
-    if (obj) {
-        emit_object_keys(obj, prefix, b, first);
+    FigNode *node = resolve_dot_chain(program, chain, chain_len);
+    if (emit_resolved_completions(program, node, prefix, b, first))
         return 1;
+
+    /* Cross-file fallback: if the variable's init is a method call
+    ** (e.g. let x = lib.create()), load the module and resolve through
+    ** the function's return value. */
+    if (chain_len >= 1 && cur_path) {
+        for (int i = 0; i < program->as.program.count; i++) {
+            FigNode *s = program->as.program.stmts[i];
+            if (!s || s->type != NODE_LET || !s->as.let.name ||
+                strcmp(s->as.let.name, chain[0]) != 0 || !s->as.let.init)
+                continue;
+            FigNode *init = s->as.let.init;
+            if (init->type != NODE_METHOD_CALL ||
+                !init->as.method_call.object ||
+                init->as.method_call.object->type != NODE_IDENT ||
+                !init->as.method_call.name)
+                break;
+            const char *mod_alias = init->as.method_call.object->as.name;
+            const char *fn_name = init->as.method_call.name;
+            char *ext_src = NULL;
+            LspCheckResult ext_lr = {0};
+            FigNode *ext_prog = load_use_module_checked(
+                program, mod_alias, cur_path, &ext_src, &ext_lr);
+            if (!ext_prog) break;
+            /* Resolve the function's return value in the external module */
+            FigNode *resolved = NULL;
+            /* Try direct struct constructor */
+            FigNode *sd = find_struct_decl(ext_prog, fn_name);
+            if (!sd) {
+                /* Try fn → return value */
+                resolved = find_fn_return_object(ext_prog, fn_name, 4);
+                if (!resolved) {
+                    /* Try checker: fn returning struct instance */
+                    const LspSymbol *sym = lsp_sym_find(&ext_lr, fn_name);
+                    if (sym && sym->return_type == TYPE_INSTANCE &&
+                        sym->return_struct_name)
+                        sd = find_struct_decl(ext_prog,
+                                              sym->return_struct_name);
+                }
+            }
+            /* Navigate remaining chain keys */
+            FigNode *current = resolved;
+            if (sd && !current) {
+                /* For struct without traceable return, can only complete
+                ** first level (chain_len == 1 handled by collect_dot_user) */
+                if (chain_len == 1) {
+                    emit_struct_members(sd, prefix, b, first);
+                    fig_node_free(ext_prog);
+                    fig_lsp_result_free(&ext_lr);
+                    free(ext_src);
+                    return 1;
+                }
+            }
+            if (current) {
+                for (int k = 1; k < chain_len; k++) {
+                    FigNode *next = object_lookup_key(current, chain[k]);
+                    if (!next)
+                        next = struct_field_value(ext_prog, current, chain[k]);
+                    if (!next) { current = NULL; break; }
+                    current = next;
+                    if (current->type == NODE_CALL && current->as.call.name) {
+                        if (!find_struct_decl(ext_prog, current->as.call.name)) {
+                            FigNode *ret = find_fn_return_object(ext_prog,
+                                current->as.call.name, 4);
+                            if (ret) current = ret;
+                        }
+                    }
+                }
+                if (current &&
+                    emit_resolved_completions(ext_prog, current, prefix,
+                                              b, first)) {
+                    fig_node_free(ext_prog);
+                    fig_lsp_result_free(&ext_lr);
+                    free(ext_src);
+                    return 1;
+                }
+            }
+            fig_node_free(ext_prog);
+            fig_lsp_result_free(&ext_lr);
+            free(ext_src);
+            break;
+        }
     }
     return 0;
 }
@@ -1348,6 +1720,11 @@ static void handle_completion(const char *msg, int id) {
     FigParser parser;
     FigNode *program = fig_parse(doc->content, uri_to_path(uri), &parser);
 
+    /* Run checker to get type information */
+    LspCheckResult lr = {0};
+    if (program)
+        lr = fig_check_lsp(program, doc->content, uri_to_path(uri));
+
     Buf b;
     buf_init(&b);
     buf_cat(&b, "{\"isIncomplete\":false,\"items\":[");
@@ -1359,6 +1736,7 @@ static void handle_completion(const char *msg, int id) {
                                             uri_to_path(uri), prefix,
                                             &b, &first);
         if (resolved) {
+            fig_lsp_result_free(&lr);
             fig_node_free(program);
             buf_cat(&b, "]}");
             lsp_respond(id, b.data);
@@ -1382,6 +1760,7 @@ static void handle_completion(const char *msg, int id) {
         if (c > ll) c = ll;
         if (c > 0 && lp[c-1] == '"' &&
             !is_use_context(doc->content, line)) {
+            fig_lsp_result_free(&lr);
             fig_node_free(program);
             buf_cat(&b, "]}");
             lsp_respond(id, b.data);
@@ -1525,17 +1904,21 @@ static void handle_completion(const char *msg, int id) {
                 }
             }
             if (use_node) {
-                char *src;
-                FigNode *mod_prog = load_file_module(use_node,
-                                                     uri_to_path(uri), &src);
+                char *mod_src = NULL;
+                LspCheckResult mod_lr = {0};
+                FigNode *mod_prog = load_use_module_checked(
+                    program, submodule, uri_to_path(uri), &mod_src, &mod_lr);
                 if (mod_prog) {
-                    collect_dot_user(mod_prog, module, prefix, &b, &first);
+                    collect_dot_user(mod_prog, module, prefix, &b, &first, &mod_lr,
+                                     program, uri_to_path(uri));
                     fig_node_free(mod_prog);
                 }
-                free(src);
+                fig_lsp_result_free(&mod_lr);
+                free(mod_src);
             }
         } else if (program) {
-            collect_dot_user(program, module, prefix, &b, &first);
+            collect_dot_user(program, module, prefix, &b, &first, &lr,
+                             program, uri_to_path(uri));
             collect_file_module_exports(program, module, prefix,
                                         uri_to_path(uri), &b, &first);
             collect_third_party_exports(program, module, prefix,
@@ -1601,6 +1984,7 @@ static void handle_completion(const char *msg, int id) {
         }
     }
 
+    fig_lsp_result_free(&lr);
     fig_node_free(program);
     buf_cat(&b, "]}");
     lsp_respond(id, b.data);
@@ -1642,12 +2026,31 @@ static void get_word_under_cursor(const char *text, int line, int col,
     memcpy(word, p + start, wlen);
     word[wlen] = '\0';
 
-    /* Check for module prefix */
+    /* Check for module prefix (also skip [...] bracket access) */
     if (start > 0 && p[start-1] == '.') {
         int ms = start - 1;
+        /* Skip balanced [...] between dot and identifier */
+        while (ms > 0 && p[ms-1] == ']') {
+            int depth = 1;
+            ms -= 2; /* skip past ']' */
+            while (ms >= 0 && depth > 0) {
+                if (p[ms] == ']') depth++;
+                else if (p[ms] == '[') depth--;
+                ms--;
+            }
+            if (ms >= 0 && p[ms] == '.') ms--; /* skip chained dot */
+        }
         while (ms > 0 && (isalnum((unsigned char)p[ms-1]) || p[ms-1] == '_'))
             ms--;
         int mlen = start - 1 - ms;
+        /* Trim: if mlen includes brackets, recalculate to just the ident */
+        {
+            int ie = ms;
+            while (ie < start - 1 && (isalnum((unsigned char)p[ie]) ||
+                                       p[ie] == '_'))
+                ie++;
+            mlen = ie - ms;
+        }
         if (mlen > 0 && mlen < module_sz) {
             memcpy(module, p + ms, mlen);
             module[mlen] = '\0';
@@ -1655,10 +2058,27 @@ static void get_word_under_cursor(const char *text, int line, int col,
             /* Check for submodule prefix */
             if (ms > 0 && p[ms-1] == '.') {
                 int ss = ms - 1;
+                /* Skip balanced [...] for submodule too */
+                while (ss > 0 && p[ss-1] == ']') {
+                    int depth = 1;
+                    ss -= 2;
+                    while (ss >= 0 && depth > 0) {
+                        if (p[ss] == ']') depth++;
+                        else if (p[ss] == '[') depth--;
+                        ss--;
+                    }
+                }
                 while (ss > 0 && (isalnum((unsigned char)p[ss-1]) ||
                                    p[ss-1] == '_'))
                     ss--;
                 int slen = ms - 1 - ss;
+                {
+                    int ie = ss;
+                    while (ie < ms - 1 && (isalnum((unsigned char)p[ie]) ||
+                                            p[ie] == '_'))
+                        ie++;
+                    slen = ie - ss;
+                }
                 if (slen > 0 && slen < submodule_sz) {
                     memcpy(submodule, p + ss, slen);
                     submodule[slen] = '\0';
@@ -1668,11 +2088,19 @@ static void get_word_under_cursor(const char *text, int line, int col,
     }
 }
 
-/* Forward declaration — defined after handle_definition */
-static char *resolve_third_party_path(FigNode *prog, const char *mod);
+/* Find an LspSymbol by name */
+static const LspSymbol *lsp_sym_find(const LspCheckResult *lr,
+                                      const char *name) {
+    if (!lr || !name) return NULL;
+    for (int i = 0; i < lr->symbol_count; i++) {
+        if (strcmp(lr->symbols[i].name, name) == 0)
+            return &lr->symbols[i];
+    }
+    return NULL;
+}
 
 /* Build a hover string for a user function node into a Buf */
-static void hover_fn(FigNode *fn, Buf *hb) {
+static void hover_fn(FigNode *fn, Buf *hb, const LspCheckResult *lr) {
     int is_async = (fn->type == NODE_ASYNC_FN);
 
     /* --- Signature line --- */
@@ -1694,6 +2122,7 @@ static void hover_fn(FigNode *fn, Buf *hb) {
     /* Find @return type in docstring to annotate signature */
     const char *ret_type = NULL;
     int ret_type_len = 0;
+    char inferred_ret_buf[64];
     if (fn->as.fn.docstring) {
         const char *r = fn->as.fn.docstring;
         while ((r = strstr(r, "@return")) != NULL) {
@@ -1708,6 +2137,20 @@ static void hover_fn(FigNode *fn, Buf *hb) {
                 ret_type_len = (int)(e - s);
             }
             break;
+        }
+    }
+    /* Use checker's return type if no @return docstring */
+    if (!ret_type && lr && fn->as.fn.name) {
+        const LspSymbol *sym = lsp_sym_find(lr, fn->as.fn.name);
+        if (sym && sym->return_type != TYPE_UNKNOWN) {
+            const char *tname;
+            if (sym->return_type == TYPE_INSTANCE && sym->return_struct_name)
+                tname = sym->return_struct_name;
+            else
+                tname = fig_type_name(sym->return_type);
+            snprintf(inferred_ret_buf, sizeof(inferred_ret_buf), "%s", tname);
+            ret_type = inferred_ret_buf;
+            ret_type_len = (int)strlen(inferred_ret_buf);
         }
     }
     if (ret_type) {
@@ -1861,6 +2304,18 @@ static void hover_enum(FigNode *ed, Buf *hb) {
     buf_cat(hb, "}\n```");
 }
 
+/* Find an object literal property value by key.
+** Walks into the init of a LET that holds an OBJECT_LIT. */
+static FigNode *find_obj_prop(FigNode *obj, const char *key) {
+    if (!obj || obj->type != NODE_OBJECT_LIT) return NULL;
+    for (int i = 0; i < obj->as.object.count; i++) {
+        if (obj->as.object.keys[i] &&
+            strcmp(obj->as.object.keys[i], key) == 0)
+            return obj->as.object.values[i];
+    }
+    return NULL;
+}
+
 /* Build a hover string for a variable (let) */
 static const char *infer_init_type(FigNode *init) {
     if (!init) return NULL;
@@ -1898,7 +2353,9 @@ static const char *infer_init_type(FigNode *init) {
 }
 
 static void hover_var(FigNode *let, Buf *hb,
-                      FigNode **stmts, int stmt_count) {
+                      FigNode **stmts, int stmt_count,
+                      const LspCheckResult *lr,
+                      FigNode *program, const char *cur_path) {
     buf_cat(hb, "```fig\nlet ");
     buf_cat(hb, let->as.let.name);
 
@@ -1923,9 +2380,79 @@ static void hover_var(FigNode *let, Buf *hb,
         }
     }
 
+    /* Use checker type info if available */
+    if (!t && lr) {
+        const LspSymbol *sym = lsp_sym_find(lr, let->as.let.name);
+        if (sym && sym->type != TYPE_UNKNOWN) {
+            if (sym->type == TYPE_INSTANCE && sym->return_struct_name) {
+                t = sym->return_struct_name;
+            } else if (sym->type == TYPE_FUNCTION) {
+                /* Var holding a function — check if it's actually a call result */
+                /* Fall through to infer_init_type */
+            } else if (sym->type == TYPE_INSTANCE) {
+                /* Instance without struct name — fall through to cross-file
+                   resolution which can determine the actual struct name */
+            } else {
+                t = fig_type_name(sym->type);
+            }
+        }
+    }
+
     /* Otherwise infer from initializer */
     if (!t) {
-        t = let->as.let.init ? infer_init_type(let->as.let.init) : NULL;
+        if (let->as.let.init && let->as.let.init->type == NODE_CALL && lr) {
+            /* Use checker's return type for the called function */
+            const LspSymbol *fn_sym = lsp_sym_find(lr,
+                let->as.let.init->as.call.name);
+            if (fn_sym && fn_sym->kind == SYM_FN) {
+                if (fn_sym->return_type == TYPE_INSTANCE &&
+                    fn_sym->return_struct_name)
+                    t = fn_sym->return_struct_name;
+                else if (fn_sym->return_type != TYPE_UNKNOWN)
+                    t = fig_type_name(fn_sym->return_type);
+            } else if (fn_sym && fn_sym->kind == SYM_STRUCT) {
+                t = fn_sym->name;
+            }
+        }
+        /* Cross-file method call: let p = lib.func() */
+        if (!t && let->as.let.init &&
+            let->as.let.init->type == NODE_METHOD_CALL &&
+            let->as.let.init->as.method_call.object &&
+            let->as.let.init->as.method_call.object->type == NODE_IDENT &&
+            let->as.let.init->as.method_call.name && program) {
+            const char *mod_alias = let->as.let.init->as.method_call.object->as.name;
+            const char *fn_name = let->as.let.init->as.method_call.name;
+            char *ext_src = NULL;
+            FigNode *ext_prog = NULL;
+            LspCheckResult ext_lr = {0};
+            ext_prog = load_use_module_checked(
+                program, mod_alias, cur_path, &ext_src, &ext_lr);
+            if (ext_prog) {
+                /* Direct struct constructor: fn name == struct name */
+                const char *sn = fn_name;
+                if (!find_struct_decl(ext_prog, sn)) {
+                    /* Check checker return type */
+                    const LspSymbol *fn_sym = lsp_sym_find(&ext_lr, fn_name);
+                    if (fn_sym && fn_sym->return_type == TYPE_INSTANCE &&
+                        fn_sym->return_struct_name)
+                        sn = fn_sym->return_struct_name;
+                    else
+                        sn = NULL;
+                }
+                if (sn)
+                    t = sn;
+                else {
+                    /* Try object return */
+                    FigNode *ret = find_fn_return_object(ext_prog, fn_name, 4);
+                    if (ret && ret->type == NODE_OBJECT_LIT)
+                        t = "object";
+                }
+                free(ext_src);
+                fig_node_free(ext_prog);
+            }
+        }
+        if (!t)
+            t = let->as.let.init ? infer_init_type(let->as.let.init) : NULL;
     }
     /* If no init, look for the first assignment to this variable */
     if (!t && stmts) {
@@ -2313,6 +2840,9 @@ static void handle_hover(const char *msg, int id) {
         FigParser parser;
         FigNode *program = fig_parse(doc->content, uri_to_path(uri), &parser);
         if (program && program->type == NODE_PROGRAM) {
+            /* Run checker to get type info */
+            LspCheckResult lr = fig_check_lsp(program, doc->content,
+                                               uri_to_path(uri));
             Buf hb;
             buf_init(&hb);
 
@@ -2323,7 +2853,7 @@ static void handle_hover(const char *msg, int id) {
                 if ((s->type == NODE_FN_DECL || s->type == NODE_ASYNC_FN) &&
                     s->as.fn.name && strcmp(s->as.fn.name, word) == 0 &&
                     !module[0]) {
-                    hover_fn(s, &hb);
+                    hover_fn(s, &hb, &lr);
                     break;
                 }
                 if (s->type == NODE_STRUCT_DECL &&
@@ -2340,7 +2870,8 @@ static void handle_hover(const char *msg, int id) {
                     strcmp(s->as.let.name, word) == 0 && !module[0]) {
                     hover_var(s, &hb,
                               program->as.program.stmts,
-                              program->as.program.count);
+                              program->as.program.count, &lr,
+                              program, uri_to_path(uri));
                     break;
                 }
 
@@ -2353,7 +2884,7 @@ static void handle_hover(const char *msg, int id) {
                         if (m && m->type == NODE_FN_DECL && m->as.fn.name &&
                             strcmp(m->as.fn.name, "init") != 0 &&
                             strcmp(m->as.fn.name, word) == 0) {
-                            hover_fn(m, &hb);
+                            hover_fn(m, &hb, &lr);
                             break;
                         }
                     }
@@ -2388,22 +2919,65 @@ static void handle_hover(const char *msg, int id) {
                 /* Variable instance: hover its struct methods/fields */
                 if (module[0] && s->type == NODE_LET &&
                     strcmp(s->as.let.name, module) == 0 && s->as.let.init) {
+                    /* Resolve the struct name for the variable */
+                    const char *struct_name = NULL;
+                    FigNode *search_prog = program; /* AST to find struct in */
+                    LspCheckResult *search_lr = &lr;
+                    char *ext_src = NULL;
+                    FigNode *ext_prog = NULL;
+                    LspCheckResult ext_lr = {0};
+
                     if (s->as.let.init->type == NODE_CALL &&
                         s->as.let.init->as.call.name) {
-                        /* Find the struct and look up the member */
-                        for (int k = 0; k < program->as.program.count; k++) {
-                            FigNode *sd = program->as.program.stmts[k];
-                            if (!sd || sd->type != NODE_STRUCT_DECL) continue;
-                            if (strcmp(sd->as.struct_decl.name,
-                                       s->as.let.init->as.call.name) != 0)
-                                continue;
+                        struct_name = s->as.let.init->as.call.name;
+                        /* If call name isn't a struct, use checker */
+                        if (!find_struct_decl(program, struct_name)) {
+                            const LspSymbol *fn_sym = lsp_sym_find(&lr,
+                                s->as.let.init->as.call.name);
+                            if (fn_sym && fn_sym->return_type == TYPE_INSTANCE
+                                && fn_sym->return_struct_name)
+                                struct_name = fn_sym->return_struct_name;
+                            else
+                                struct_name = NULL;
+                        }
+                    }
+                    /* Cross-file: let data = lib.func() */
+                    else if (s->as.let.init->type == NODE_METHOD_CALL &&
+                             s->as.let.init->as.method_call.object &&
+                             s->as.let.init->as.method_call.object->type == NODE_IDENT &&
+                             s->as.let.init->as.method_call.name) {
+                        const char *mod_alias = s->as.let.init->as.method_call.object->as.name;
+                        const char *fn_name = s->as.let.init->as.method_call.name;
+                        ext_prog = load_use_module_checked(
+                            program, mod_alias, uri_to_path(uri),
+                            &ext_src, &ext_lr);
+                        if (ext_prog) {
+                            /* Direct: call name == struct name */
+                            struct_name = fn_name;
+                            if (!find_struct_decl(ext_prog, struct_name)) {
+                                /* Checker: fn returning struct instance */
+                                const LspSymbol *fn_sym = lsp_sym_find(&ext_lr, fn_name);
+                                if (fn_sym && fn_sym->return_type == TYPE_INSTANCE &&
+                                    fn_sym->return_struct_name)
+                                    struct_name = fn_sym->return_struct_name;
+                                else
+                                    struct_name = NULL;
+                            }
+                            search_prog = ext_prog;
+                            search_lr = &ext_lr;
+                        }
+                    }
+
+                    if (struct_name) {
+                        FigNode *sd = find_struct_decl(search_prog, struct_name);
+                        if (sd) {
                             for (int j = 0; j < sd->as.struct_decl.method_count; j++) {
                                 FigNode *m = sd->as.struct_decl.methods[j];
                                 if (m && m->type == NODE_FN_DECL &&
                                     m->as.fn.name &&
                                     strcmp(m->as.fn.name, "init") != 0 &&
                                     strcmp(m->as.fn.name, word) == 0) {
-                                    hover_fn(m, &hb);
+                                    hover_fn(m, &hb, search_lr);
                                     break;
                                 }
                             }
@@ -2419,7 +2993,52 @@ static void handle_hover(const char *msg, int id) {
                                     }
                                 }
                             }
-                            break;
+                        }
+                    }
+                    if (!hb.len && s->as.let.init->type == NODE_CALL &&
+                        s->as.let.init->as.call.name && !struct_name) {
+                        FigNode *ret_obj = find_fn_return_object(program,
+                            s->as.let.init->as.call.name, 4);
+                        if (ret_obj && ret_obj->type == NODE_OBJECT_LIT) {
+                            for (int j = 0; j < ret_obj->as.object.count; j++) {
+                                if (ret_obj->as.object.keys[j] &&
+                                    strcmp(ret_obj->as.object.keys[j],
+                                           word) == 0) {
+                                    const char *vt = infer_init_type(
+                                        ret_obj->as.object.values[j]);
+                                    buf_printf(&hb,
+                                        "```fig\n%s.%s: %s\n```\n"
+                                        "Property of object `%s`",
+                                        module, word, vt ? vt : "unknown",
+                                        module);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    /* Cross-file: let x = lib.func() where func returns object */
+                    if (!hb.len && s->as.let.init->type == NODE_METHOD_CALL &&
+                        s->as.let.init->as.method_call.object &&
+                        s->as.let.init->as.method_call.object->type == NODE_IDENT &&
+                        s->as.let.init->as.method_call.name &&
+                        !struct_name && ext_prog) {
+                        FigNode *ret_obj = find_fn_return_object(ext_prog,
+                            s->as.let.init->as.method_call.name, 4);
+                        if (ret_obj && ret_obj->type == NODE_OBJECT_LIT) {
+                            for (int j = 0; j < ret_obj->as.object.count; j++) {
+                                if (ret_obj->as.object.keys[j] &&
+                                    strcmp(ret_obj->as.object.keys[j],
+                                           word) == 0) {
+                                    const char *vt = infer_init_type(
+                                        ret_obj->as.object.values[j]);
+                                    buf_printf(&hb,
+                                        "```fig\n%s.%s: %s\n```\n"
+                                        "Property of object `%s`",
+                                        module, word, vt ? vt : "unknown",
+                                        module);
+                                    break;
+                                }
+                            }
                         }
                     }
                     if (!hb.len && s->as.let.init->type == NODE_OBJECT_LIT) {
@@ -2427,13 +3046,69 @@ static void handle_hover(const char *msg, int id) {
                             if (s->as.let.init->as.object.keys[j] &&
                                 strcmp(s->as.let.init->as.object.keys[j],
                                        word) == 0) {
+                                const char *vt = infer_init_type(
+                                    s->as.let.init->as.object.values[j]);
                                 buf_printf(&hb,
-                                    "```fig\n%s.%s\n```\nProperty of object `%s`",
-                                    module, word, module);
+                                    "```fig\n%s.%s: %s\n```\n"
+                                    "Property of object `%s`",
+                                    module, word, vt ? vt : "unknown",
+                                    module);
                                 break;
                             }
                         }
                     }
+                    /* List of objects: let people = [{name: ..}, ..] */
+                    if (!hb.len && s->as.let.init->type == NODE_LIST_LIT &&
+                        s->as.let.init->as.list.count > 0) {
+                        int list_count = s->as.let.init->as.list.count;
+                        /* Scan all elements for the property and collect types */
+                        int found = 0;
+                        char types[16][32];
+                        int type_count = 0;
+                        for (int el = 0; el < list_count; el++) {
+                            FigNode *elem = s->as.let.init->as.list.elements[el];
+                            if (!elem || elem->type != NODE_OBJECT_LIT)
+                                continue;
+                            for (int j = 0; j < elem->as.object.count; j++) {
+                                if (elem->as.object.keys[j] &&
+                                    strcmp(elem->as.object.keys[j],
+                                           word) == 0) {
+                                    found = 1;
+                                    const char *vt = infer_init_type(
+                                        elem->as.object.values[j]);
+                                    if (!vt) vt = "unknown";
+                                    /* Add type if not already seen */
+                                    int dup = 0;
+                                    for (int t = 0; t < type_count; t++) {
+                                        if (strcmp(types[t], vt) == 0) {
+                                            dup = 1; break;
+                                        }
+                                    }
+                                    if (!dup && type_count < 16) {
+                                        snprintf(types[type_count], 32,
+                                                 "%s", vt);
+                                        type_count++;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        if (found) {
+                            buf_printf(&hb, "```fig\n%s[].%s: ",
+                                       module, word);
+                            for (int t = 0; t < type_count; t++) {
+                                if (t > 0) buf_cat(&hb, " | ");
+                                buf_cat(&hb, types[t]);
+                            }
+                            buf_printf(&hb, "\n```\n"
+                                "Property of object in `%s` "
+                                "(%d elements)",
+                                module, list_count);
+                        }
+                    }
+                    fig_node_free(ext_prog);
+                    fig_lsp_result_free(&ext_lr);
+                    free(ext_src);
                     break;
                 }
             }
@@ -2509,206 +3184,299 @@ static void handle_hover(const char *msg, int id) {
                         break;
                     }
                 }
+
+                /* Local variable inside function body */
+                if (!hb.len && enclosing && enclosing->as.fn.body) {
+                    FigNode *local = find_local_let_node(
+                        enclosing->as.fn.body, word);
+                    if (local) {
+                        FigNode **bstmts = NULL;
+                        int bcount = 0;
+                        if (enclosing->as.fn.body->type == NODE_BLOCK) {
+                            bstmts = enclosing->as.fn.body->as.block.stmts;
+                            bcount = enclosing->as.fn.body->as.block.count;
+                        }
+                        hover_var(local, &hb, bstmts, bcount, &lr,
+                                  program, uri_to_path(uri));
+                    }
+                }
+
+                /* for-in loop variable */
+                if (!hb.len && enclosing && enclosing->as.fn.body) {
+                    FigNode *fi = find_for_in_var_node(
+                        enclosing->as.fn.body, word);
+                    if (fi) {
+                        buf_printf(&hb,
+                            "```fig\n(for-in variable) %s\n```", word);
+                    }
+                }
             }
 
-            /* Two-level dot hover: submodule.Type.member */
-            if (!hb.len && submodule[0] && module[0]) {
+            /* this inside struct method */
+            if (!hb.len && !module[0] && strcmp(word, "this") == 0) {
+                int cursor_line = line + 1;
+                const char *sname = NULL;
                 for (int i = 0; i < program->as.program.count; i++) {
                     FigNode *s = program->as.program.stmts[i];
-                    if (!s || s->type != NODE_USE) continue;
-                    if (!s->as.use_stmt.is_file && !s->as.use_stmt.is_third_party) continue;
-                    if (!s->as.use_stmt.name || !s->as.use_stmt.path) continue;
-                    if (strcmp(s->as.use_stmt.name, submodule) != 0) continue;
-
-                    char *real = NULL;
-                    if (s->as.use_stmt.is_file) {
-                        const char *cur_path = uri_to_path(uri);
-                        char dir_buf[PATH_MAX];
-                        if (strlen(cur_path) >= PATH_MAX) break;
-                        memcpy(dir_buf, cur_path, strlen(cur_path) + 1);
-                        char *dir = dirname(dir_buf);
-                        char full[PATH_MAX];
-                        snprintf(full, sizeof(full), "%s/%s.fig", dir,
-                                 s->as.use_stmt.path);
-                        real = realpath(full, NULL);
-                    } else {
-                        real = resolve_third_party_path(program, submodule);
+                    if (!s || s->type != NODE_STRUCT_DECL) continue;
+                    for (int j = 0; j < s->as.struct_decl.method_count; j++){
+                        FigNode *m = s->as.struct_decl.methods[j];
+                        if (m && m->line <= cursor_line)
+                            sname = s->as.struct_decl.name;
                     }
-                    if (!real) break;
+                }
+                if (sname)
+                    buf_printf(&hb,
+                        "```fig\n(this) %s\n```\nInstance of struct `%s`",
+                        sname, sname);
+            }
 
-                    FILE *f = fopen(real, "r");
-                    if (!f) { free(real); break; }
-                    fseek(f, 0, SEEK_END);
-                    long sz = ftell(f);
-                    fseek(f, 0, SEEK_SET);
-                    char *src = malloc(sz + 1);
-                    if (!src) { fclose(f); free(real); break; }
-                    fread(src, 1, sz, f);
-                    src[sz] = '\0';
-                    fclose(f);
+            /* Top-level local variable (let inside for/if/etc at program level) */
+            if (!hb.len && !module[0]) {
+                for (int i = 0; i < program->as.program.count; i++) {
+                    FigNode *s = program->as.program.stmts[i];
+                    if (!s) continue;
+                    FigNode *local = find_local_let_node(s, word);
+                    if (local) {
+                        hover_var(local, &hb,
+                                  program->as.program.stmts,
+                                  program->as.program.count, &lr,
+                                  program, uri_to_path(uri));
+                        break;
+                    }
+                }
+            }
 
-                    FigParser mp;
-                    FigNode *mod_prog = fig_parse(src, real, &mp);
-                    if (mod_prog && mod_prog->type == NODE_PROGRAM) {
-                        for (int j = 0; j < mod_prog->as.program.count; j++) {
-                            FigNode *ms = mod_prog->as.program.stmts[j];
-                            if (!ms) continue;
+            /* Top-level for-in variable */
+            if (!hb.len && !module[0]) {
+                for (int i = 0; i < program->as.program.count; i++) {
+                    FigNode *s = program->as.program.stmts[i];
+                    if (!s) continue;
+                    FigNode *fi = find_for_in_var_node(s, word);
+                    if (fi) {
+                        buf_printf(&hb,
+                            "```fig\n(for-in variable) %s\n```", word);
+                        break;
+                    }
+                }
+            }
 
-                            /* Struct field/method */
-                            if (ms->type == NODE_STRUCT_DECL &&
-                                strcmp(ms->as.struct_decl.name, module) == 0) {
-                                for (int k = 0; k < ms->as.struct_decl.method_count; k++) {
-                                    FigNode *m = ms->as.struct_decl.methods[k];
-                                    if (m && m->type == NODE_FN_DECL &&
-                                        m->as.fn.name &&
-                                        strcmp(m->as.fn.name, "init") != 0 &&
-                                        strcmp(m->as.fn.name, word) == 0) {
-                                        hover_fn(m, &hb);
-                                        break;
-                                    }
+            /* Two-level dot hover: submodule.module.word
+            ** e.g. config.db.host  or  lib.Type.method */
+            if (!hb.len && submodule[0] && module[0]) {
+                /* First: try local object nested access (config.db.host) */
+                for (int i = 0; i < program->as.program.count; i++) {
+                    FigNode *s = program->as.program.stmts[i];
+                    if (!s) continue;
+                    if (s->type == NODE_LET &&
+                        strcmp(s->as.let.name, submodule) == 0 &&
+                        s->as.let.init) {
+                        /* config.db.host — plain nested object */
+                        if (s->as.let.init->type == NODE_OBJECT_LIT) {
+                            FigNode *mid = find_obj_prop(
+                                s->as.let.init, module);
+                            if (mid && mid->type == NODE_OBJECT_LIT) {
+                                FigNode *val = find_obj_prop(mid, word);
+                                if (val) {
+                                    const char *vt = infer_init_type(val);
+                                    buf_printf(&hb,
+                                        "```fig\n%s.%s.%s: %s\n```\n"
+                                        "Property of `%s.%s`",
+                                        submodule, module, word,
+                                        vt ? vt : "unknown",
+                                        submodule, module);
                                 }
-                                if (!hb.len) {
-                                    for (int k = 0; k < ms->as.struct_decl.field_count; k++) {
-                                        if (strcmp(ms->as.struct_decl.field_names[k], word) == 0) {
-                                            buf_printf(&hb, "```fig\n%s.%s\n```\nField of struct `%s`",
-                                                       module, word, module);
-                                            break;
-                                        }
-                                    }
-                                }
-                                break;
                             }
+                        }
+                        /* branches[0].info.currency — list of nested objects */
+                        if (!hb.len &&
+                            s->as.let.init->type == NODE_LIST_LIT &&
+                            s->as.let.init->as.list.count > 0) {
+                            int lc = s->as.let.init->as.list.count;
+                            int found = 0;
+                            char types[16][32];
+                            int tc = 0;
+                            for (int el = 0; el < lc; el++) {
+                                FigNode *elem =
+                                    s->as.let.init->as.list.elements[el];
+                                if (!elem ||
+                                    elem->type != NODE_OBJECT_LIT)
+                                    continue;
+                                FigNode *mid = find_obj_prop(elem, module);
+                                if (!mid ||
+                                    mid->type != NODE_OBJECT_LIT)
+                                    continue;
+                                FigNode *val = find_obj_prop(mid, word);
+                                if (!val) continue;
+                                found = 1;
+                                const char *vt = infer_init_type(val);
+                                if (!vt) vt = "unknown";
+                                int dup = 0;
+                                for (int t = 0; t < tc; t++) {
+                                    if (strcmp(types[t], vt) == 0) {
+                                        dup = 1; break;
+                                    }
+                                }
+                                if (!dup && tc < 16) {
+                                    snprintf(types[tc], 32, "%s", vt);
+                                    tc++;
+                                }
+                            }
+                            if (found) {
+                                buf_printf(&hb,
+                                    "```fig\n%s[].%s.%s: ",
+                                    submodule, module, word);
+                                for (int t = 0; t < tc; t++) {
+                                    if (t > 0) buf_cat(&hb, " | ");
+                                    buf_cat(&hb, types[t]);
+                                }
+                                buf_printf(&hb,
+                                    "\n```\nProperty of `%s.%s` "
+                                    "(%d elements)",
+                                    submodule, module, lc);
+                            }
+                        }
+                        break;
+                    }
+                }
+                /* Then: try cross-file module (lib.Type.method) */
+                if (!hb.len) {
+                char *mod_src = NULL;
+                LspCheckResult mod_lr = {0};
+                FigNode *mod_prog = load_use_module_checked(
+                    program, submodule, uri_to_path(uri), &mod_src, &mod_lr);
+                if (mod_prog && mod_prog->type == NODE_PROGRAM) {
+                    for (int j = 0; j < mod_prog->as.program.count; j++) {
+                        FigNode *ms = mod_prog->as.program.stmts[j];
+                        if (!ms) continue;
 
-                            /* Enum variant */
-                            if (ms->type == NODE_ENUM_DECL &&
-                                strcmp(ms->as.enum_decl.name, module) == 0) {
-                                for (int k = 0; k < ms->as.enum_decl.variant_count; k++) {
-                                    if (strcmp(ms->as.enum_decl.variant_names[k], word) == 0) {
-                                        buf_printf(&hb, "```fig\n%s.%s\n```\nVariant of enum `%s`",
+                        /* Struct field/method */
+                        if (ms->type == NODE_STRUCT_DECL &&
+                            strcmp(ms->as.struct_decl.name, module) == 0) {
+                            for (int k = 0; k < ms->as.struct_decl.method_count; k++) {
+                                FigNode *m = ms->as.struct_decl.methods[k];
+                                if (m && m->type == NODE_FN_DECL &&
+                                    m->as.fn.name &&
+                                    strcmp(m->as.fn.name, "init") != 0 &&
+                                    strcmp(m->as.fn.name, word) == 0) {
+                                    hover_fn(m, &hb, &mod_lr);
+                                    break;
+                                }
+                            }
+                            if (!hb.len) {
+                                for (int k = 0; k < ms->as.struct_decl.field_count; k++) {
+                                    if (strcmp(ms->as.struct_decl.field_names[k], word) == 0) {
+                                        buf_printf(&hb, "```fig\n%s.%s\n```\nField of struct `%s`",
                                                    module, word, module);
                                         break;
                                     }
                                 }
-                                break;
                             }
+                            break;
+                        }
 
-                            /* Variable instance */
-                            if (ms->type == NODE_LET &&
-                                strcmp(ms->as.let.name, module) == 0 &&
-                                ms->as.let.init) {
-                                if (ms->as.let.init->type == NODE_CALL &&
-                                    ms->as.let.init->as.call.name) {
-                                    for (int k = 0; k < mod_prog->as.program.count; k++) {
-                                        FigNode *sd = mod_prog->as.program.stmts[k];
-                                        if (!sd || sd->type != NODE_STRUCT_DECL) continue;
-                                        if (strcmp(sd->as.struct_decl.name,
-                                                   ms->as.let.init->as.call.name) != 0) continue;
-                                        for (int l = 0; l < sd->as.struct_decl.method_count; l++) {
-                                            FigNode *m = sd->as.struct_decl.methods[l];
-                                            if (m && m->type == NODE_FN_DECL &&
-                                                m->as.fn.name &&
-                                                strcmp(m->as.fn.name, "init") != 0 &&
-                                                strcmp(m->as.fn.name, word) == 0) {
-                                                hover_fn(m, &hb);
-                                                break;
-                                            }
-                                        }
-                                        if (!hb.len) {
-                                            for (int l = 0; l < sd->as.struct_decl.field_count; l++) {
-                                                if (strcmp(sd->as.struct_decl.field_names[l], word) == 0) {
-                                                    buf_printf(&hb, "```fig\n%s.%s\n```\nField of struct `%s`",
-                                                               module, word, sd->as.struct_decl.name);
-                                                    break;
-                                                }
-                                            }
-                                        }
+                        /* Enum variant */
+                        if (ms->type == NODE_ENUM_DECL &&
+                            strcmp(ms->as.enum_decl.name, module) == 0) {
+                            for (int k = 0; k < ms->as.enum_decl.variant_count; k++) {
+                                if (strcmp(ms->as.enum_decl.variant_names[k], word) == 0) {
+                                    buf_printf(&hb, "```fig\n%s.%s\n```\nVariant of enum `%s`",
+                                               module, word, module);
+                                    break;
+                                }
+                            }
+                            break;
+                        }
+
+                        /* Variable instance: use checker to resolve fn→struct */
+                        if (ms->type == NODE_LET &&
+                            strcmp(ms->as.let.name, module) == 0 &&
+                            ms->as.let.init) {
+                            FigNode *sd = NULL;
+                            if (ms->as.let.init->type == NODE_CALL &&
+                                ms->as.let.init->as.call.name) {
+                                const char *call_name = ms->as.let.init->as.call.name;
+                                /* Direct match: call name == struct name */
+                                sd = find_struct_decl(mod_prog, call_name);
+                                /* Checker: fn returning struct instance */
+                                if (!sd) {
+                                    const LspSymbol *sym = lsp_sym_find(&mod_lr, call_name);
+                                    if (sym && sym->return_type == TYPE_INSTANCE &&
+                                        sym->return_struct_name)
+                                        sd = find_struct_decl(mod_prog, sym->return_struct_name);
+                                }
+                            }
+                            if (sd) {
+                                for (int l = 0; l < sd->as.struct_decl.method_count; l++) {
+                                    FigNode *m = sd->as.struct_decl.methods[l];
+                                    if (m && m->type == NODE_FN_DECL &&
+                                        m->as.fn.name &&
+                                        strcmp(m->as.fn.name, "init") != 0 &&
+                                        strcmp(m->as.fn.name, word) == 0) {
+                                        hover_fn(m, &hb, &mod_lr);
                                         break;
                                     }
                                 }
-                                break;
+                                if (!hb.len) {
+                                    for (int l = 0; l < sd->as.struct_decl.field_count; l++) {
+                                        if (strcmp(sd->as.struct_decl.field_names[l], word) == 0) {
+                                            buf_printf(&hb, "```fig\n%s.%s\n```\nField of struct `%s`",
+                                                       module, word, sd->as.struct_decl.name);
+                                            break;
+                                        }
+                                    }
+                                }
                             }
+                            break;
                         }
                     }
-                    fig_node_free(mod_prog);
-                    free(src);
-                    free(real);
-                    break;
                 }
+                fig_node_free(mod_prog);
+                fig_lsp_result_free(&mod_lr);
+                free(mod_src);
+                } /* end if (!hb.len) — cross-file two-level */
             }
 
             /* Module hover: resolve use "./path" or third-party and look up symbol */
             if (!hb.len && module[0]) {
-                for (int i = 0; i < program->as.program.count; i++) {
-                    FigNode *s = program->as.program.stmts[i];
-                    if (!s || s->type != NODE_USE) continue;
-                    if (!s->as.use_stmt.is_file && !s->as.use_stmt.is_third_party) continue;
-                    if (!s->as.use_stmt.name || !s->as.use_stmt.path) continue;
-                    if (strcmp(s->as.use_stmt.name, module) != 0) continue;
-
-                    char *real = NULL;
-                    if (s->as.use_stmt.is_file) {
-                        const char *cur_path = uri_to_path(uri);
-                        char dir_buf[PATH_MAX];
-                        if (strlen(cur_path) >= PATH_MAX) break;
-                        memcpy(dir_buf, cur_path, strlen(cur_path) + 1);
-                        char *dir = dirname(dir_buf);
-                        char full[PATH_MAX];
-                        snprintf(full, sizeof(full), "%s/%s.fig", dir,
-                                 s->as.use_stmt.path);
-                        real = realpath(full, NULL);
-                    } else {
-                        real = resolve_third_party_path(program, module);
-                    }
-                    if (!real) break;
-
-                    FILE *f = fopen(real, "r");
-                    if (!f) { free(real); break; }
-                    fseek(f, 0, SEEK_END);
-                    long sz = ftell(f);
-                    fseek(f, 0, SEEK_SET);
-                    char *src = malloc(sz + 1);
-                    if (!src) { fclose(f); free(real); break; }
-                    fread(src, 1, sz, f);
-                    src[sz] = '\0';
-                    fclose(f);
-
-                    FigParser mp;
-                    FigNode *mod_prog = fig_parse(src, real, &mp);
-                    if (mod_prog && mod_prog->type == NODE_PROGRAM) {
-                        for (int j = 0; j < mod_prog->as.program.count; j++) {
-                            FigNode *ms = mod_prog->as.program.stmts[j];
-                            if (!ms) continue;
-                            if ((ms->type == NODE_FN_DECL ||
-                                 ms->type == NODE_ASYNC_FN) &&
-                                ms->as.fn.name &&
-                                strcmp(ms->as.fn.name, word) == 0) {
-                                hover_fn(ms, &hb);
-                                break;
-                            }
-                            if (ms->type == NODE_STRUCT_DECL &&
-                                strcmp(ms->as.struct_decl.name, word) == 0) {
-                                hover_struct(ms, &hb);
-                                break;
-                            }
-                            if (ms->type == NODE_ENUM_DECL &&
-                                strcmp(ms->as.enum_decl.name, word) == 0) {
-                                hover_enum(ms, &hb);
-                                break;
-                            }
-                            if (ms->type == NODE_LET &&
-                                strcmp(ms->as.let.name, word) == 0) {
-                                hover_var(ms, &hb,
-                                          mod_prog->as.program.stmts,
-                                          mod_prog->as.program.count);
-                                break;
-                            }
+                char *mod_src = NULL;
+                LspCheckResult mod_lr = {0};
+                FigNode *mod_prog = load_use_module_checked(
+                    program, module, uri_to_path(uri), &mod_src, &mod_lr);
+                if (mod_prog && mod_prog->type == NODE_PROGRAM) {
+                    for (int j = 0; j < mod_prog->as.program.count; j++) {
+                        FigNode *ms = mod_prog->as.program.stmts[j];
+                        if (!ms) continue;
+                        if ((ms->type == NODE_FN_DECL ||
+                             ms->type == NODE_ASYNC_FN) &&
+                            ms->as.fn.name &&
+                            strcmp(ms->as.fn.name, word) == 0) {
+                            hover_fn(ms, &hb, &mod_lr);
+                            break;
+                        }
+                        if (ms->type == NODE_STRUCT_DECL &&
+                            strcmp(ms->as.struct_decl.name, word) == 0) {
+                            hover_struct(ms, &hb);
+                            break;
+                        }
+                        if (ms->type == NODE_ENUM_DECL &&
+                            strcmp(ms->as.enum_decl.name, word) == 0) {
+                            hover_enum(ms, &hb);
+                            break;
+                        }
+                        if (ms->type == NODE_LET &&
+                            strcmp(ms->as.let.name, word) == 0) {
+                            hover_var(ms, &hb,
+                                      mod_prog->as.program.stmts,
+                                      mod_prog->as.program.count, &mod_lr,
+                                      mod_prog, NULL);
+                            break;
                         }
                     }
-                    fig_node_free(mod_prog);
-                    free(src);
-                    free(real);
-                    break;
                 }
+                fig_node_free(mod_prog);
+                fig_lsp_result_free(&mod_lr);
+                free(mod_src);
             }
 
             if (hb.len) {
@@ -2723,6 +3491,7 @@ static void handle_hover(const char *msg, int id) {
                 lsp_respond(id, "null");
             }
             buf_free(&hb);
+            fig_lsp_result_free(&lr);
         } else {
             lsp_respond(id, "null");
         }
@@ -2872,6 +3641,202 @@ static char *read_file_contents(const char *path) {
     src[sz] = '\0';
     fclose(f);
     return src;
+}
+
+/* Search for a local NODE_LET by name inside a block tree.
+** Returns the FigNode* or NULL if not found. */
+static FigNode *find_local_let_node(FigNode *node, const char *name) {
+    if (!node) return NULL;
+    switch (node->type) {
+        case NODE_LET:
+            if (node->as.let.name && strcmp(node->as.let.name, name) == 0)
+                return node;
+            break;
+        case NODE_BLOCK:
+            for (int i = 0; i < node->as.block.count; i++) {
+                FigNode *r = find_local_let_node(node->as.block.stmts[i],
+                                                  name);
+                if (r) return r;
+            }
+            break;
+        case NODE_IF: {
+            FigNode *r = find_local_let_node(node->as.if_stmt.then_block,
+                                              name);
+            if (r) return r;
+            r = find_local_let_node(node->as.if_stmt.else_block, name);
+            if (r) return r;
+            break;
+        }
+        case NODE_WHILE:
+        case NODE_DO_WHILE:
+            return find_local_let_node(node->as.while_stmt.body, name);
+        case NODE_FOR: {
+            FigNode *r = find_local_let_node(node->as.for_stmt.init, name);
+            if (r) return r;
+            return find_local_let_node(node->as.for_stmt.body, name);
+        }
+        case NODE_FOR_IN:
+            return find_local_let_node(node->as.for_in_stmt.body, name);
+        case NODE_TRY_ONERROR: {
+            FigNode *r = find_local_let_node(node->as.try_stmt.body, name);
+            if (r) return r;
+            r = find_local_let_node(node->as.try_stmt.handler, name);
+            if (r) return r;
+            break;
+        }
+        default:
+            break;
+    }
+    return NULL;
+}
+
+/* Search for a for-in node whose variable matches 'name'.
+** Returns the NODE_FOR_IN node or NULL. */
+static FigNode *find_for_in_var_node(FigNode *node, const char *name) {
+    if (!node) return NULL;
+    switch (node->type) {
+        case NODE_FOR_IN:
+            if ((node->as.for_in_stmt.var_name &&
+                 strcmp(node->as.for_in_stmt.var_name, name) == 0) ||
+                (node->as.for_in_stmt.var_name2 &&
+                 strcmp(node->as.for_in_stmt.var_name2, name) == 0))
+                return node;
+            return find_for_in_var_node(node->as.for_in_stmt.body, name);
+        case NODE_BLOCK:
+            for (int i = 0; i < node->as.block.count; i++) {
+                FigNode *r = find_for_in_var_node(node->as.block.stmts[i],
+                                                   name);
+                if (r) return r;
+            }
+            break;
+        case NODE_IF: {
+            FigNode *r = find_for_in_var_node(node->as.if_stmt.then_block,
+                                               name);
+            if (r) return r;
+            return find_for_in_var_node(node->as.if_stmt.else_block, name);
+        }
+        case NODE_WHILE:
+        case NODE_DO_WHILE:
+            return find_for_in_var_node(node->as.while_stmt.body, name);
+        case NODE_FOR:
+            return find_for_in_var_node(node->as.for_stmt.body, name);
+        case NODE_TRY_ONERROR: {
+            FigNode *r = find_for_in_var_node(node->as.try_stmt.body, name);
+            if (r) return r;
+            return find_for_in_var_node(node->as.try_stmt.handler, name);
+        }
+        default:
+            break;
+    }
+    return NULL;
+}
+
+/* Search for a local variable or parameter declaration inside a block tree.
+** Returns the 0-based line of the first match, or -1 if not found. */
+static int find_local_in_block(FigNode *node, const char *name) {
+    if (!node) return -1;
+    switch (node->type) {
+        case NODE_LET:
+            if (node->as.let.name && strcmp(node->as.let.name, name) == 0)
+                return node->line - 1;
+            break;
+        case NODE_BLOCK:
+            for (int i = 0; i < node->as.block.count; i++) {
+                int r = find_local_in_block(node->as.block.stmts[i], name);
+                if (r >= 0) return r;
+            }
+            break;
+        case NODE_IF: {
+            int r = find_local_in_block(node->as.if_stmt.then_block, name);
+            if (r >= 0) return r;
+            r = find_local_in_block(node->as.if_stmt.else_block, name);
+            if (r >= 0) return r;
+            break;
+        }
+        case NODE_WHILE:
+        case NODE_DO_WHILE:
+            return find_local_in_block(node->as.while_stmt.body, name);
+        case NODE_FOR: {
+            int r = find_local_in_block(node->as.for_stmt.init, name);
+            if (r >= 0) return r;
+            return find_local_in_block(node->as.for_stmt.body, name);
+        }
+        case NODE_FOR_IN:
+            if (node->as.for_in_stmt.var_name &&
+                strcmp(node->as.for_in_stmt.var_name, name) == 0)
+                return node->line - 1;
+            if (node->as.for_in_stmt.var_name2 &&
+                strcmp(node->as.for_in_stmt.var_name2, name) == 0)
+                return node->line - 1;
+            return find_local_in_block(node->as.for_in_stmt.body, name);
+        case NODE_TRY_ONERROR: {
+            int r = find_local_in_block(node->as.try_stmt.body, name);
+            if (r >= 0) return r;
+            r = find_local_in_block(node->as.try_stmt.handler, name);
+            if (r >= 0) return r;
+            break;
+        }
+        default:
+            break;
+    }
+    return -1;
+}
+
+/* Find the enclosing function for a given cursor line (0-based) and
+** search for a local symbol (let or parameter) inside it.
+** Returns 0-based line of the declaration, or -1 if not found. */
+static int find_local_symbol(FigNode *prog, const char *name, int cursor_line) {
+    if (!prog || prog->type != NODE_PROGRAM) return -1;
+    for (int i = 0; i < prog->as.program.count; i++) {
+        FigNode *s = prog->as.program.stmts[i];
+        if (!s) continue;
+        if (s->type != NODE_FN_DECL && s->type != NODE_ASYNC_FN) continue;
+        /* Check if cursor is inside this function (between fn line and body) */
+        if (s->line - 1 > cursor_line) continue;
+        if (!s->as.fn.body) continue;
+
+        /* Check parameters first */
+        for (int p = 0; p < s->as.fn.param_count; p++) {
+            if (s->as.fn.params[p] && strcmp(s->as.fn.params[p], name) == 0)
+                return s->line - 1;  /* point to the function line */
+        }
+
+        /* Search body for local let declarations */
+        int r = find_local_in_block(s->as.fn.body, name);
+        if (r >= 0) return r;
+
+        /* Also search struct methods */
+        if (s->type == NODE_STRUCT_DECL) continue;
+    }
+
+    /* Also search inside struct methods */
+    for (int i = 0; i < prog->as.program.count; i++) {
+        FigNode *s = prog->as.program.stmts[i];
+        if (!s || s->type != NODE_STRUCT_DECL) continue;
+        for (int j = 0; j < s->as.struct_decl.method_count; j++) {
+            FigNode *m = s->as.struct_decl.methods[j];
+            if (!m || !m->as.fn.body) continue;
+            if (m->line - 1 > cursor_line) continue;
+
+            /* Check method parameters */
+            for (int p = 0; p < m->as.fn.param_count; p++) {
+                if (m->as.fn.params[p] &&
+                    strcmp(m->as.fn.params[p], name) == 0)
+                    return m->line - 1;
+            }
+            int r = find_local_in_block(m->as.fn.body, name);
+            if (r >= 0) return r;
+        }
+    }
+
+    /* Also search top-level statements (for, for-in, if, etc.) */
+    for (int i = 0; i < prog->as.program.count; i++) {
+        FigNode *s = prog->as.program.stmts[i];
+        if (!s) continue;
+        int r = find_local_in_block(s, name);
+        if (r >= 0) return r;
+    }
+    return -1;
 }
 
 /* Helper: find a top-level symbol in a program and return its 0-based line */
@@ -3072,9 +4037,110 @@ static void handle_definition(const char *msg, int id) {
         }
     }
 
+    /* Case 2b: Struct.field/method, Enum.Variant, Instance.member */
+    if (module[0] && program->type == NODE_PROGRAM) {
+        for (int i = 0; i < program->as.program.count; i++) {
+            FigNode *s = program->as.program.stmts[i];
+            if (!s) continue;
+
+            /* Struct.method or Struct.field */
+            if (s->type == NODE_STRUCT_DECL &&
+                strcmp(s->as.struct_decl.name, module) == 0) {
+                for (int j = 0; j < s->as.struct_decl.method_count; j++) {
+                    FigNode *m = s->as.struct_decl.methods[j];
+                    if (m && m->type == NODE_FN_DECL && m->as.fn.name &&
+                        strcmp(m->as.fn.name, word) == 0) {
+                        emit_location(id, cur_path, m->line - 1);
+                        fig_node_free(program);
+                        free(uri);
+                        return;
+                    }
+                }
+                for (int j = 0; j < s->as.struct_decl.field_count; j++) {
+                    if (strcmp(s->as.struct_decl.field_names[j], word) == 0) {
+                        emit_location(id, cur_path, s->line - 1);
+                        fig_node_free(program);
+                        free(uri);
+                        return;
+                    }
+                }
+                break;
+            }
+
+            /* Enum.Variant */
+            if (s->type == NODE_ENUM_DECL &&
+                strcmp(s->as.enum_decl.name, module) == 0) {
+                for (int j = 0; j < s->as.enum_decl.variant_count; j++) {
+                    if (strcmp(s->as.enum_decl.variant_names[j], word) == 0) {
+                        emit_location(id, cur_path, s->line - 1);
+                        fig_node_free(program);
+                        free(uri);
+                        return;
+                    }
+                }
+                break;
+            }
+
+            /* Instance.field/method (e.g., p.x where p: Point) */
+            if (s->type == NODE_LET &&
+                strcmp(s->as.let.name, module) == 0 && s->as.let.init) {
+                const char *struct_name = NULL;
+                if (s->as.let.init->type == NODE_CALL &&
+                    s->as.let.init->as.call.name)
+                    struct_name = s->as.let.init->as.call.name;
+                /* Direct constructor: let p = Point() */
+                FigNode *sd = struct_name
+                    ? find_struct_decl(program, struct_name) : NULL;
+                /* fn→struct: let p = make_point() — use checker */
+                if (!sd && s->as.let.init->type == NODE_CALL &&
+                    s->as.let.init->as.call.name) {
+                    LspCheckResult lr = fig_check_lsp(program,
+                        doc->content, cur_path);
+                    const LspSymbol *sym = lsp_sym_find(&lr,
+                        s->as.let.init->as.call.name);
+                    if (sym && sym->return_type == TYPE_INSTANCE &&
+                        sym->return_struct_name)
+                        sd = find_struct_decl(program,
+                            sym->return_struct_name);
+                    fig_lsp_result_free(&lr);
+                }
+                if (sd) {
+                    for (int j = 0; j < sd->as.struct_decl.method_count; j++){
+                        FigNode *m = sd->as.struct_decl.methods[j];
+                        if (m && m->type == NODE_FN_DECL && m->as.fn.name &&
+                            strcmp(m->as.fn.name, word) == 0) {
+                            emit_location(id, cur_path, m->line - 1);
+                            fig_node_free(program);
+                            free(uri);
+                            return;
+                        }
+                    }
+                    for (int j = 0; j < sd->as.struct_decl.field_count;j++) {
+                        if (strcmp(sd->as.struct_decl.field_names[j],
+                                   word) == 0) {
+                            emit_location(id, cur_path, sd->line - 1);
+                            fig_node_free(program);
+                            free(uri);
+                            return;
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+
     /* Case 3: local symbol → find declaration in current file */
     if (!module[0] && program->type == NODE_PROGRAM) {
         int sym_line = find_symbol_line(program, word);
+        if (sym_line >= 0) {
+            emit_location(id, cur_path, sym_line);
+            fig_node_free(program);
+            free(uri);
+            return;
+        }
+        /* Try local variables and parameters inside functions */
+        sym_line = find_local_symbol(program, word, line);
         if (sym_line >= 0) {
             emit_location(id, cur_path, sym_line);
             fig_node_free(program);

@@ -188,6 +188,7 @@ struct FigFunction {
 
 struct FigStructDef {
     FigObjType obj_type;
+    int ref_count;
     char *name;
     int field_count;
     char **field_names;             /* owned */

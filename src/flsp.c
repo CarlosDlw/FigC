@@ -935,6 +935,110 @@ static void emit_object_keys(FigNode *obj, const char *prefix,
 /* Forward declarations for helpers defined later */
 static FigNode *find_local_let_node(FigNode *node, const char *name);
 static FigNode *find_for_in_var_node(FigNode *node, const char *name);
+static FigNode *resolve_obj_method_return(FigNode *prog, FigNode *enclosing,
+                                           const char *obj_name,
+                                           const char *method_name);
+
+/* Recursively search a node tree for the deepest enclosing fn at cursor_line.
+** Updates *best when a closer (deeper/later) fn is found. */
+static void find_enclosing_fn_rec(FigNode *node, int cursor_line,
+                                   FigNode **best) {
+    if (!node) return;
+    /* If this node is a function whose start line <= cursor, it's a candidate */
+    if ((node->type == NODE_FN_DECL || node->type == NODE_FN_EXPR ||
+         node->type == NODE_ASYNC_FN) && node->line <= cursor_line) {
+        *best = node;
+        /* Recurse into body to find deeper nested fns */
+        if (node->as.fn.body)
+            find_enclosing_fn_rec(node->as.fn.body, cursor_line, best);
+        return;
+    }
+    switch (node->type) {
+        case NODE_PROGRAM:
+            for (int i = 0; i < node->as.program.count; i++)
+                find_enclosing_fn_rec(node->as.program.stmts[i],
+                                       cursor_line, best);
+            break;
+        case NODE_BLOCK:
+            for (int i = 0; i < node->as.block.count; i++)
+                find_enclosing_fn_rec(node->as.block.stmts[i],
+                                       cursor_line, best);
+            break;
+        case NODE_LET:
+            if (node->as.let.init)
+                find_enclosing_fn_rec(node->as.let.init, cursor_line, best);
+            break;
+        case NODE_STRUCT_DECL:
+            for (int j = 0; j < node->as.struct_decl.method_count; j++)
+                find_enclosing_fn_rec(node->as.struct_decl.methods[j],
+                                       cursor_line, best);
+            break;
+        case NODE_IF:
+            find_enclosing_fn_rec(node->as.if_stmt.then_block,
+                                   cursor_line, best);
+            find_enclosing_fn_rec(node->as.if_stmt.else_block,
+                                   cursor_line, best);
+            break;
+        case NODE_WHILE:
+        case NODE_DO_WHILE:
+            find_enclosing_fn_rec(node->as.while_stmt.body,
+                                   cursor_line, best);
+            break;
+        case NODE_FOR:
+            find_enclosing_fn_rec(node->as.for_stmt.body,
+                                   cursor_line, best);
+            break;
+        case NODE_FOR_IN:
+            find_enclosing_fn_rec(node->as.for_in_stmt.body,
+                                   cursor_line, best);
+            break;
+        case NODE_TRY_ONERROR:
+            find_enclosing_fn_rec(node->as.try_stmt.body,
+                                   cursor_line, best);
+            find_enclosing_fn_rec(node->as.try_stmt.handler,
+                                   cursor_line, best);
+            break;
+        case NODE_OBJECT_LIT:
+            for (int j = 0; j < node->as.object.count; j++)
+                find_enclosing_fn_rec(node->as.object.values[j],
+                                       cursor_line, best);
+            break;
+        case NODE_CALL:
+            for (int j = 0; j < node->as.call.arg_count; j++)
+                find_enclosing_fn_rec(node->as.call.args[j],
+                                       cursor_line, best);
+            break;
+        case NODE_METHOD_CALL:
+            for (int j = 0; j < node->as.method_call.arg_count; j++)
+                find_enclosing_fn_rec(node->as.method_call.args[j],
+                                       cursor_line, best);
+            break;
+        case NODE_RETURN:
+            find_enclosing_fn_rec(node->as.return_stmt.value,
+                                   cursor_line, best);
+            break;
+        case NODE_ASSIGN:
+            find_enclosing_fn_rec(node->as.assign.value,
+                                   cursor_line, best);
+            break;
+        case NODE_LIST_LIT:
+            for (int j = 0; j < node->as.list.count; j++)
+                find_enclosing_fn_rec(node->as.list.elements[j],
+                                       cursor_line, best);
+            break;
+        default:
+            break;
+    }
+}
+
+/* Find the enclosing function for cursor_line (1-based).
+** Searches all levels: top-level fns, struct methods, anonymous fns in
+** objects, callbacks, nested fns, etc.  Returns the fn node or NULL. */
+static FigNode *find_enclosing_fn(FigNode *prog, int cursor_line) {
+    FigNode *best = NULL;
+    find_enclosing_fn_rec(prog, cursor_line, &best);
+    return best;
+}
 
 /* Find a struct declaration by name in a program */
 static FigNode *find_struct_decl(FigNode *prog, const char *name) {
@@ -948,12 +1052,50 @@ static FigNode *find_struct_decl(FigNode *prog, const char *name) {
     return NULL;
 }
 
+/* Emit completions for a builtin module object (e.g. flex.scanner).
+** mc must be a NODE_METHOD_CALL. Returns 1 if completions were found. */
+static int emit_mod_obj_method_completions(FigNode *mc, const char *prefix,
+                                            Buf *b, int *first) {
+    if (!mc || mc->type != NODE_METHOD_CALL ||
+        !mc->as.method_call.object ||
+        mc->as.method_call.object->type != NODE_IDENT ||
+        !mc->as.method_call.name)
+        return 0;
+    const char *mod_alias = mc->as.method_call.object->as.name;
+    const char *fn_name = mc->as.method_call.name;
+    int obj_count;
+    const ModObjMethod *objs = fig_get_mod_obj_methods(&obj_count);
+    int found = 0;
+    for (int i = 0; i < obj_count; i++) {
+        if (strcmp(objs[i].module, mod_alias) != 0 ||
+            strcmp(objs[i].function, fn_name) != 0) continue;
+        if (prefix[0] && strncmp(objs[i].method, prefix,
+                                 strlen(prefix)) != 0)
+            continue;
+        if (!*first) buf_cat(b, ",");
+        *first = 0;
+        found = 1;
+        int kind = objs[i].is_prop ? 10 : 2;
+        buf_cat(b, "{\"label\":\"");
+        buf_cat(b, objs[i].method);
+        buf_printf(b, "\",\"kind\":%d", kind);
+        if (objs[i].detail && objs[i].detail[0]) {
+            buf_cat(b, ",\"detail\":");
+            buf_json_string(b, objs[i].detail);
+        }
+        buf_cat(b, "}");
+    }
+    return found;
+}
+
 /* Complete struct fields/methods, enum variants, or object keys after dot.
-** cur_prog/cur_path are the main program context for cross-file resolution. */
+** cur_prog/cur_path are the main program context for cross-file resolution.
+** cursor_line is 1-based; used to find variables inside the enclosing fn. */
 static void collect_dot_user(FigNode *prog, const char *mod,
                              const char *prefix, Buf *b, int *first,
                              const LspCheckResult *lr,
-                             FigNode *cur_prog, const char *cur_path) {
+                             FigNode *cur_prog, const char *cur_path,
+                             int cursor_line) {
     if (!prog || prog->type != NODE_PROGRAM) return;
 
     for (int i = 0; i < prog->as.program.count; i++) {
@@ -1008,7 +1150,7 @@ static void collect_dot_user(FigNode *prog, const char *mod,
                         }
                     }
                 }
-                /* Function returning an object literal or struct */
+                /* Function returning an object literal, struct, or module obj */
                 FigNode *ret_obj = find_fn_return_object(prog,
                                                           init->as.call.name, 4);
                 if (ret_obj) {
@@ -1025,6 +1167,9 @@ static void collect_dot_user(FigNode *prog, const char *mod,
                             return;
                         }
                     }
+                    if (emit_mod_obj_method_completions(ret_obj, prefix,
+                                                         b, first))
+                        return;
                 }
             }
 
@@ -1117,10 +1262,210 @@ static void collect_dot_user(FigNode *prog, const char *mod,
                 if (found) return;
             }
 
+            /* User object method: let x = obj.fn() where obj is { fn: fn() { ... } } */
+            if (init->type == NODE_METHOD_CALL &&
+                init->as.method_call.object &&
+                init->as.method_call.object->type == NODE_IDENT &&
+                init->as.method_call.name) {
+                FigNode *ret = resolve_obj_method_return(
+                    prog, NULL,
+                    init->as.method_call.object->as.name,
+                    init->as.method_call.name);
+                if (ret) {
+                    if (ret->type == NODE_OBJECT_LIT) {
+                        emit_object_keys(ret, prefix, b, first);
+                        return;
+                    }
+                    if (ret->type == NODE_CALL && ret->as.call.name) {
+                        FigNode *rsd = find_struct_decl(prog,
+                            ret->as.call.name);
+                        if (rsd) {
+                            emit_struct_members(rsd, prefix, b, first);
+                            return;
+                        }
+                    }
+                    if (emit_mod_obj_method_completions(ret, prefix, b, first))
+                        return;
+                }
+            }
+
             /* let x = { key: val, ... } → object literal */
             if (init->type == NODE_OBJECT_LIT) {
                 emit_object_keys(init, prefix, b, first);
                 return;
+            }
+        }
+    }
+
+    /* Search inside enclosing function body for local variable */
+    if (cursor_line > 0) {
+        FigNode *enclosing = find_enclosing_fn(prog, cursor_line);
+        if (enclosing && enclosing->as.fn.body) {
+            FigNode *local = find_local_let_node(enclosing->as.fn.body, mod);
+            if (local && local->as.let.init) {
+                FigNode *init = local->as.let.init;
+
+                /* let x = StructName(...) */
+                if (init->type == NODE_CALL && init->as.call.name) {
+                    FigNode *sd = find_struct_decl(prog, init->as.call.name);
+                    if (sd) {
+                        emit_struct_members(sd, prefix, b, first);
+                        return;
+                    }
+                    if (lr) {
+                        const LspSymbol *sym = lsp_sym_find(lr,
+                                                             init->as.call.name);
+                        if (sym && sym->return_type == TYPE_INSTANCE &&
+                            sym->return_struct_name) {
+                            sd = find_struct_decl(prog, sym->return_struct_name);
+                            if (sd) {
+                                emit_struct_members(sd, prefix, b, first);
+                                return;
+                            }
+                        }
+                    }
+                    FigNode *ret_obj = find_fn_return_object(prog,
+                                                              init->as.call.name, 4);
+                    if (ret_obj) {
+                        if (ret_obj->type == NODE_OBJECT_LIT) {
+                            emit_object_keys(ret_obj, prefix, b, first);
+                            return;
+                        }
+                        if (ret_obj->type == NODE_CALL &&
+                            ret_obj->as.call.name) {
+                            FigNode *rsd = find_struct_decl(prog,
+                                ret_obj->as.call.name);
+                            if (rsd) {
+                                emit_struct_members(rsd, prefix, b, first);
+                                return;
+                            }
+                        }
+                        if (emit_mod_obj_method_completions(ret_obj, prefix,
+                                                             b, first))
+                            return;
+                    }
+                }
+
+                /* Cross-file: let x = lib.func() */
+                if (init->type == NODE_METHOD_CALL &&
+                    init->as.method_call.object &&
+                    init->as.method_call.object->type == NODE_IDENT &&
+                    init->as.method_call.name && cur_prog && cur_path) {
+                    const char *mod_alias = init->as.method_call.object->as.name;
+                    const char *fn_name = init->as.method_call.name;
+                    char *ext_src = NULL;
+                    LspCheckResult ext_lr = {0};
+                    FigNode *ext_prog = load_use_module_checked(
+                        cur_prog, mod_alias, cur_path, &ext_src, &ext_lr);
+                    if (ext_prog) {
+                        FigNode *sd = find_struct_decl(ext_prog, fn_name);
+                        if (!sd) {
+                            const LspSymbol *sym = lsp_sym_find(&ext_lr, fn_name);
+                            if (sym && sym->return_type == TYPE_INSTANCE &&
+                                sym->return_struct_name)
+                                sd = find_struct_decl(ext_prog, sym->return_struct_name);
+                        }
+                        if (sd) {
+                            emit_struct_members(sd, prefix, b, first);
+                            fig_node_free(ext_prog);
+                            fig_lsp_result_free(&ext_lr);
+                            free(ext_src);
+                            return;
+                        }
+                        FigNode *ret_obj = find_fn_return_object(ext_prog,
+                                                                  fn_name, 4);
+                        if (ret_obj) {
+                            if (ret_obj->type == NODE_OBJECT_LIT) {
+                                emit_object_keys(ret_obj, prefix, b, first);
+                                fig_node_free(ext_prog);
+                                fig_lsp_result_free(&ext_lr);
+                                free(ext_src);
+                                return;
+                            }
+                            if (ret_obj->type == NODE_CALL &&
+                                ret_obj->as.call.name) {
+                                FigNode *rsd = find_struct_decl(ext_prog,
+                                    ret_obj->as.call.name);
+                                if (rsd) {
+                                    emit_struct_members(rsd, prefix, b, first);
+                                    fig_node_free(ext_prog);
+                                    fig_lsp_result_free(&ext_lr);
+                                    free(ext_src);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    fig_node_free(ext_prog);
+                    fig_lsp_result_free(&ext_lr);
+                    free(ext_src);
+                }
+
+                /* Builtin module: let x = mod.fn() */
+                if (init->type == NODE_METHOD_CALL &&
+                    init->as.method_call.object &&
+                    init->as.method_call.object->type == NODE_IDENT &&
+                    init->as.method_call.name) {
+                    const char *mod_alias = init->as.method_call.object->as.name;
+                    const char *fn_name = init->as.method_call.name;
+                    int obj_count;
+                    const ModObjMethod *objs = fig_get_mod_obj_methods(&obj_count);
+                    int found = 0;
+                    for (int i = 0; i < obj_count; i++) {
+                        if (strcmp(objs[i].module, mod_alias) != 0 ||
+                            strcmp(objs[i].function, fn_name) != 0) continue;
+                        if (prefix[0] && strncmp(objs[i].method, prefix,
+                                                 strlen(prefix)) != 0)
+                            continue;
+                        if (!*first) buf_cat(b, ",");
+                        *first = 0;
+                        found = 1;
+                        int kind = objs[i].is_prop ? 10 : 2;
+                        buf_cat(b, "{\"label\":\"");
+                        buf_cat(b, objs[i].method);
+                        buf_printf(b, "\",\"kind\":%d", kind);
+                        if (objs[i].detail && objs[i].detail[0]) {
+                            buf_cat(b, ",\"detail\":");
+                            buf_json_string(b, objs[i].detail);
+                        }
+                        buf_cat(b, "}");
+                    }
+                    if (found) return;
+                }
+
+                /* User object method: let x = obj.fn() where obj is { fn: fn() { ... } } */
+                if (init->type == NODE_METHOD_CALL &&
+                    init->as.method_call.object &&
+                    init->as.method_call.object->type == NODE_IDENT &&
+                    init->as.method_call.name) {
+                    FigNode *ret = resolve_obj_method_return(
+                        prog, enclosing,
+                        init->as.method_call.object->as.name,
+                        init->as.method_call.name);
+                    if (ret) {
+                        if (ret->type == NODE_OBJECT_LIT) {
+                            emit_object_keys(ret, prefix, b, first);
+                            return;
+                        }
+                        if (ret->type == NODE_CALL && ret->as.call.name) {
+                            FigNode *rsd = find_struct_decl(prog,
+                                ret->as.call.name);
+                            if (rsd) {
+                                emit_struct_members(rsd, prefix, b, first);
+                                return;
+                            }
+                        }
+                        if (emit_mod_obj_method_completions(ret, prefix,
+                                                             b, first))
+                            return;
+                    }
+                }
+
+                /* let x = { key: val, ... } → object literal */
+                if (init->type == NODE_OBJECT_LIT) {
+                    emit_object_keys(init, prefix, b, first);
+                    return;
+                }
             }
         }
     }
@@ -1427,6 +1772,8 @@ static FigNode *resolve_return_in_block(FigNode *body, FigNode *prog,
                     if (resolved->type == NODE_CALL && resolved->as.call.name)
                         return find_fn_return_object(prog, resolved->as.call.name,
                                                       max_depth - 1);
+                    /* Anything else (method call, etc.) — return as-is */
+                    return resolved;
                 }
             }
 
@@ -1441,6 +1788,56 @@ static FigNode *resolve_return_in_block(FigNode *body, FigNode *prog,
                                               max_depth - 1);
 
             return val; /* Return as-is (struct call, etc.) */
+        }
+    }
+    return NULL;
+}
+
+/* Resolve a.method(...) where 'a' is a user object literal containing
+** a fn expression for 'method'. Traces the fn return value.
+** Searches top-level stmts and, if enclosing != NULL, the enclosing fn body.
+** Returns the AST node of the return value, or NULL. */
+static FigNode *resolve_obj_method_return(FigNode *prog, FigNode *enclosing,
+                                           const char *obj_name,
+                                           const char *method_name) {
+    if (!prog || !obj_name || !method_name) return NULL;
+
+    /* Find the object literal for obj_name */
+    FigNode *obj_lit = NULL;
+
+    /* 1) search enclosing fn body first (local vars) */
+    if (enclosing && enclosing->as.fn.body) {
+        FigNode *local = find_local_let_node(enclosing->as.fn.body, obj_name);
+        if (local && local->as.let.init &&
+            local->as.let.init->type == NODE_OBJECT_LIT)
+            obj_lit = local->as.let.init;
+    }
+
+    /* 2) search top-level stmts */
+    if (!obj_lit && prog->type == NODE_PROGRAM) {
+        for (int i = 0; i < prog->as.program.count; i++) {
+            FigNode *s = prog->as.program.stmts[i];
+            if (s && s->type == NODE_LET && s->as.let.name &&
+                strcmp(s->as.let.name, obj_name) == 0 &&
+                s->as.let.init &&
+                s->as.let.init->type == NODE_OBJECT_LIT) {
+                obj_lit = s->as.let.init;
+                break;
+            }
+        }
+    }
+
+    if (!obj_lit) return NULL;
+
+    /* Find method_name key in the object */
+    for (int j = 0; j < obj_lit->as.object.count; j++) {
+        if (!obj_lit->as.object.keys[j] ||
+            strcmp(obj_lit->as.object.keys[j], method_name) != 0)
+            continue;
+        FigNode *val = obj_lit->as.object.values[j];
+        if (val && (val->type == NODE_FN_EXPR || val->type == NODE_FN_DECL ||
+                    val->type == NODE_ASYNC_FN) && val->as.fn.body) {
+            return resolve_return_in_block(val->as.fn.body, prog, 4);
         }
     }
     return NULL;
@@ -1942,7 +2339,7 @@ static void handle_completion(const char *msg, int id) {
                     program, submodule, uri_to_path(uri), &mod_src, &mod_lr);
                 if (mod_prog) {
                     collect_dot_user(mod_prog, module, prefix, &b, &first, &mod_lr,
-                                     program, uri_to_path(uri));
+                                     program, uri_to_path(uri), line + 1);
                     fig_node_free(mod_prog);
                 }
                 fig_lsp_result_free(&mod_lr);
@@ -1950,7 +2347,7 @@ static void handle_completion(const char *msg, int id) {
             }
         } else if (program) {
             collect_dot_user(program, module, prefix, &b, &first, &lr,
-                             program, uri_to_path(uri));
+                             program, uri_to_path(uri), line + 1);
             collect_file_module_exports(program, module, prefix,
                                         uri_to_path(uri), &b, &first);
             collect_third_party_exports(program, module, prefix,
@@ -2445,6 +2842,32 @@ static void hover_var(FigNode *let, Buf *hb,
             } else if (fn_sym && fn_sym->kind == SYM_STRUCT) {
                 t = fn_sym->name;
             }
+            /* Trace return: fn returning a builtin module object */
+            if (!t) {
+                FigNode *ret = find_fn_return_object(program,
+                    let->as.let.init->as.call.name, 4);
+                if (ret && ret->type == NODE_METHOD_CALL &&
+                    ret->as.method_call.object &&
+                    ret->as.method_call.object->type == NODE_IDENT &&
+                    ret->as.method_call.name) {
+                    int obj_count;
+                    const ModObjMethod *objs = fig_get_mod_obj_methods(&obj_count);
+                    for (int i = 0; i < obj_count; i++) {
+                        if (strcmp(objs[i].module,
+                                  ret->as.method_call.object->as.name) == 0 &&
+                            strcmp(objs[i].function,
+                                  ret->as.method_call.name) == 0) {
+                            static char ret_mod_buf[256];
+                            snprintf(ret_mod_buf, sizeof(ret_mod_buf),
+                                     "%s.%s",
+                                     ret->as.method_call.object->as.name,
+                                     ret->as.method_call.name);
+                            t = ret_mod_buf;
+                            break;
+                        }
+                    }
+                }
+            }
         }
         /* Cross-file method call: let p = lib.func() */
         if (!t && let->as.let.init &&
@@ -2481,6 +2904,66 @@ static void hover_var(FigNode *let, Buf *hb,
                 }
                 free(ext_src);
                 fig_node_free(ext_prog);
+            }
+        }
+        /* Builtin module method call: let x = mod.fn() */
+        if (!t && let->as.let.init &&
+            let->as.let.init->type == NODE_METHOD_CALL &&
+            let->as.let.init->as.method_call.object &&
+            let->as.let.init->as.method_call.object->type == NODE_IDENT &&
+            let->as.let.init->as.method_call.name) {
+            const char *mod_alias = let->as.let.init->as.method_call.object->as.name;
+            const char *fn_name = let->as.let.init->as.method_call.name;
+            int obj_count;
+            const ModObjMethod *objs = fig_get_mod_obj_methods(&obj_count);
+            for (int i = 0; i < obj_count; i++) {
+                if (strcmp(objs[i].module, mod_alias) == 0 &&
+                    strcmp(objs[i].function, fn_name) == 0) {
+                    /* Found — build type as "module.function" */
+                    static char mod_type_buf[256];
+                    snprintf(mod_type_buf, sizeof(mod_type_buf),
+                             "%s.%s", mod_alias, fn_name);
+                    t = mod_type_buf;
+                    break;
+                }
+            }
+        }
+        /* User object method: let x = obj.fn() */
+        if (!t && let->as.let.init &&
+            let->as.let.init->type == NODE_METHOD_CALL &&
+            let->as.let.init->as.method_call.object &&
+            let->as.let.init->as.method_call.object->type == NODE_IDENT &&
+            let->as.let.init->as.method_call.name && program) {
+            FigNode *ret = resolve_obj_method_return(
+                program, NULL,
+                let->as.let.init->as.method_call.object->as.name,
+                let->as.let.init->as.method_call.name);
+            if (ret && ret->type == NODE_METHOD_CALL &&
+                ret->as.method_call.object &&
+                ret->as.method_call.object->type == NODE_IDENT &&
+                ret->as.method_call.name) {
+                int obj_count;
+                const ModObjMethod *objs = fig_get_mod_obj_methods(&obj_count);
+                for (int i = 0; i < obj_count; i++) {
+                    if (strcmp(objs[i].module,
+                              ret->as.method_call.object->as.name) == 0 &&
+                        strcmp(objs[i].function,
+                              ret->as.method_call.name) == 0) {
+                        static char obj_ret_buf[256];
+                        snprintf(obj_ret_buf, sizeof(obj_ret_buf),
+                                 "%s.%s",
+                                 ret->as.method_call.object->as.name,
+                                 ret->as.method_call.name);
+                        t = obj_ret_buf;
+                        break;
+                    }
+                }
+            }
+            if (!t && ret && ret->type == NODE_OBJECT_LIT)
+                t = "object";
+            if (!t && ret && ret->type == NODE_CALL && ret->as.call.name) {
+                FigNode *rsd = find_struct_decl(program, ret->as.call.name);
+                if (rsd) t = ret->as.call.name;
             }
         }
         if (!t)
@@ -3047,6 +3530,30 @@ static void handle_hover(const char *msg, int id) {
                                 }
                             }
                         }
+                        /* Fn returning builtin module object */
+                        if (!hb.len && ret_obj &&
+                            ret_obj->type == NODE_METHOD_CALL &&
+                            ret_obj->as.method_call.object &&
+                            ret_obj->as.method_call.object->type == NODE_IDENT &&
+                            ret_obj->as.method_call.name) {
+                            const char *ma = ret_obj->as.method_call.object->as.name;
+                            const char *fn = ret_obj->as.method_call.name;
+                            int oc;
+                            const ModObjMethod *objs = fig_get_mod_obj_methods(&oc);
+                            for (int i = 0; i < oc; i++) {
+                                if (strcmp(objs[i].module, ma) == 0 &&
+                                    strcmp(objs[i].function, fn) == 0 &&
+                                    strcmp(objs[i].method, word) == 0) {
+                                    const char *kind = objs[i].is_prop
+                                        ? "property" : "method";
+                                    buf_printf(&hb,
+                                        "```fig\n%s.%s: %s\n```\n%s",
+                                        module, word, kind,
+                                        objs[i].detail ? objs[i].detail : "");
+                                    break;
+                                }
+                            }
+                        }
                     }
                     /* Cross-file: let x = lib.func() where func returns object */
                     if (!hb.len && s->as.let.init->type == NODE_METHOD_CALL &&
@@ -3092,6 +3599,38 @@ static void handle_hover(const char *msg, int id) {
                                     module, word, kind,
                                     objs[i].detail ? objs[i].detail : "");
                                 break;
+                            }
+                        }
+                    }
+                    /* User object method: let l = a.make("abc")
+                    ** where a = { make: fn(s) { return flex.lexer(s) } } */
+                    if (!hb.len && s->as.let.init->type == NODE_METHOD_CALL &&
+                        s->as.let.init->as.method_call.object &&
+                        s->as.let.init->as.method_call.object->type == NODE_IDENT &&
+                        s->as.let.init->as.method_call.name) {
+                        const char *on = s->as.let.init->as.method_call.object->as.name;
+                        const char *mn = s->as.let.init->as.method_call.name;
+                        FigNode *ret = resolve_obj_method_return(program, NULL, on, mn);
+                        if (ret && ret->type == NODE_METHOD_CALL &&
+                            ret->as.method_call.object &&
+                            ret->as.method_call.object->type == NODE_IDENT &&
+                            ret->as.method_call.name) {
+                            const char *ma = ret->as.method_call.object->as.name;
+                            const char *fn = ret->as.method_call.name;
+                            int oc;
+                            const ModObjMethod *objs = fig_get_mod_obj_methods(&oc);
+                            for (int i = 0; i < oc; i++) {
+                                if (strcmp(objs[i].module, ma) == 0 &&
+                                    strcmp(objs[i].function, fn) == 0 &&
+                                    strcmp(objs[i].method, word) == 0) {
+                                    const char *kind = objs[i].is_prop
+                                        ? "property" : "method";
+                                    buf_printf(&hb,
+                                        "```fig\n%s.%s: %s\n```\n%s",
+                                        module, word, kind,
+                                        objs[i].detail ? objs[i].detail : "");
+                                    break;
+                                }
                             }
                         }
                     }
@@ -3167,32 +3706,208 @@ static void handle_hover(const char *msg, int id) {
                 }
             }
 
-            /* Parameter hover: find enclosing function and look up param
-            ** in docstring for type info. line is 0-based from LSP. */
-            if (!hb.len && !module[0]) {
-                int cursor_line = line + 1; /* FigNode.line is 1-based */
-                FigNode *enclosing = NULL;
-
-                /* Helper: check a fn node list (top-level + struct methods) */
-                for (int i = 0; i < program->as.program.count; i++) {
-                    FigNode *s = program->as.program.stmts[i];
-                    if (!s) continue;
-
-                    if ((s->type == NODE_FN_DECL || s->type == NODE_ASYNC_FN) &&
-                        s->line <= cursor_line) {
-                        enclosing = s;
-                    }
-                    if (s->type == NODE_STRUCT_DECL) {
-                        for (int j = 0; j < s->as.struct_decl.method_count; j++) {
-                            FigNode *m = s->as.struct_decl.methods[j];
-                            if (m && (m->type == NODE_FN_DECL ||
-                                      m->type == NODE_ASYNC_FN) &&
-                                m->line <= cursor_line) {
-                                enclosing = m;
+            /* Local variable inside function body with module prefix:
+            ** e.g. lex.peek where lex = flex.lexer(...) inside a fn */
+            if (!hb.len && module[0]) {
+                int cursor_line = line + 1;
+                FigNode *enclosing = find_enclosing_fn(program, cursor_line);
+                if (enclosing && enclosing->as.fn.body) {
+                    FigNode *local = find_local_let_node(
+                        enclosing->as.fn.body, module);
+                    if (local && local->as.let.init) {
+                        FigNode *init = local->as.let.init;
+                        /* Builtin module object: let sc = flex.scanner(...) */
+                        if (init->type == NODE_METHOD_CALL &&
+                            init->as.method_call.object &&
+                            init->as.method_call.object->type == NODE_IDENT &&
+                            init->as.method_call.name) {
+                            const char *mod_alias = init->as.method_call.object->as.name;
+                            const char *fn_name = init->as.method_call.name;
+                            int obj_count;
+                            const ModObjMethod *objs = fig_get_mod_obj_methods(&obj_count);
+                            for (int i = 0; i < obj_count; i++) {
+                                if (strcmp(objs[i].module, mod_alias) == 0 &&
+                                    strcmp(objs[i].function, fn_name) == 0 &&
+                                    strcmp(objs[i].method, word) == 0) {
+                                    const char *kind = objs[i].is_prop
+                                        ? "property" : "method";
+                                    buf_printf(&hb,
+                                        "```fig\n%s.%s: %s\n```\n%s",
+                                        module, word, kind,
+                                        objs[i].detail ? objs[i].detail : "");
+                                    break;
+                                }
+                            }
+                        }
+                        /* Cross-file object: let x = lib.func() */
+                        if (!hb.len && init->type == NODE_METHOD_CALL &&
+                            init->as.method_call.object &&
+                            init->as.method_call.object->type == NODE_IDENT &&
+                            init->as.method_call.name) {
+                            const char *mod_alias = init->as.method_call.object->as.name;
+                            const char *fn_name = init->as.method_call.name;
+                            char *ext_src2 = NULL;
+                            LspCheckResult ext_lr2 = {0};
+                            FigNode *ext_prog2 = load_use_module_checked(
+                                program, mod_alias, uri_to_path(uri),
+                                &ext_src2, &ext_lr2);
+                            if (ext_prog2) {
+                                const char *sn = fn_name;
+                                if (!find_struct_decl(ext_prog2, sn)) {
+                                    const LspSymbol *fs = lsp_sym_find(&ext_lr2, fn_name);
+                                    if (fs && fs->return_type == TYPE_INSTANCE &&
+                                        fs->return_struct_name)
+                                        sn = fs->return_struct_name;
+                                    else
+                                        sn = NULL;
+                                }
+                                if (sn) {
+                                    FigNode *sd = find_struct_decl(ext_prog2, sn);
+                                    if (sd) {
+                                        for (int j = 0; j < sd->as.struct_decl.method_count; j++) {
+                                            FigNode *m = sd->as.struct_decl.methods[j];
+                                            if (m && m->type == NODE_FN_DECL &&
+                                                m->as.fn.name &&
+                                                strcmp(m->as.fn.name, "init") != 0 &&
+                                                strcmp(m->as.fn.name, word) == 0) {
+                                                hover_fn(m, &hb, &ext_lr2);
+                                                break;
+                                            }
+                                        }
+                                        if (!hb.len) {
+                                            for (int j = 0; j < sd->as.struct_decl.field_count; j++) {
+                                                if (strcmp(sd->as.struct_decl.field_names[j],
+                                                           word) == 0) {
+                                                    buf_printf(&hb,
+                                                        "```fig\n%s.%s\n```\nField of struct `%s`",
+                                                        module, word, sn);
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                fig_node_free(ext_prog2);
+                            }
+                            fig_lsp_result_free(&ext_lr2);
+                            free(ext_src2);
+                        }
+                        /* Struct call: let x = StructName(...) */
+                        if (!hb.len && init->type == NODE_CALL &&
+                            init->as.call.name) {
+                            FigNode *sd = find_struct_decl(program,
+                                init->as.call.name);
+                            if (sd) {
+                                for (int j = 0; j < sd->as.struct_decl.method_count; j++) {
+                                    FigNode *m = sd->as.struct_decl.methods[j];
+                                    if (m && m->type == NODE_FN_DECL &&
+                                        m->as.fn.name &&
+                                        strcmp(m->as.fn.name, "init") != 0 &&
+                                        strcmp(m->as.fn.name, word) == 0) {
+                                        hover_fn(m, &hb, &lr);
+                                        break;
+                                    }
+                                }
+                                if (!hb.len) {
+                                    for (int j = 0; j < sd->as.struct_decl.field_count; j++) {
+                                        if (strcmp(sd->as.struct_decl.field_names[j],
+                                                   word) == 0) {
+                                            buf_printf(&hb,
+                                                "```fig\n%s.%s\n```\nField of struct `%s`",
+                                                module, word,
+                                                sd->as.struct_decl.name);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            /* Fn returning a builtin module object */
+                            if (!hb.len) {
+                                FigNode *ret = find_fn_return_object(program,
+                                    init->as.call.name, 4);
+                                if (ret && ret->type == NODE_METHOD_CALL &&
+                                    ret->as.method_call.object &&
+                                    ret->as.method_call.object->type == NODE_IDENT &&
+                                    ret->as.method_call.name) {
+                                    const char *ma = ret->as.method_call.object->as.name;
+                                    const char *fn = ret->as.method_call.name;
+                                    int oc;
+                                    const ModObjMethod *objs = fig_get_mod_obj_methods(&oc);
+                                    for (int i = 0; i < oc; i++) {
+                                        if (strcmp(objs[i].module, ma) == 0 &&
+                                            strcmp(objs[i].function, fn) == 0 &&
+                                            strcmp(objs[i].method, word) == 0) {
+                                            const char *kind = objs[i].is_prop
+                                                ? "property" : "method";
+                                            buf_printf(&hb,
+                                                "```fig\n%s.%s: %s\n```\n%s",
+                                                module, word, kind,
+                                                objs[i].detail ? objs[i].detail : "");
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        /* Object literal: let x = { key: val, ... } */
+                        if (!hb.len && init->type == NODE_OBJECT_LIT) {
+                            for (int j = 0; j < init->as.object.count; j++) {
+                                if (init->as.object.keys[j] &&
+                                    strcmp(init->as.object.keys[j],
+                                           word) == 0) {
+                                    const char *vt = infer_init_type(
+                                        init->as.object.values[j]);
+                                    buf_printf(&hb,
+                                        "```fig\n%s.%s: %s\n```\n"
+                                        "Property of object `%s`",
+                                        module, word, vt ? vt : "unknown",
+                                        module);
+                                    break;
+                                }
+                            }
+                        }
+                        /* User object method: let l = a.make("abc")
+                        ** where a = { make: fn(s) { return flex.lexer(s) } } */
+                        if (!hb.len && init->type == NODE_METHOD_CALL &&
+                            init->as.method_call.object &&
+                            init->as.method_call.object->type == NODE_IDENT &&
+                            init->as.method_call.name) {
+                            const char *on = init->as.method_call.object->as.name;
+                            const char *mn = init->as.method_call.name;
+                            FigNode *ret = resolve_obj_method_return(
+                                program, enclosing, on, mn);
+                            if (ret && ret->type == NODE_METHOD_CALL &&
+                                ret->as.method_call.object &&
+                                ret->as.method_call.object->type == NODE_IDENT &&
+                                ret->as.method_call.name) {
+                                const char *ma = ret->as.method_call.object->as.name;
+                                const char *fn = ret->as.method_call.name;
+                                int oc;
+                                const ModObjMethod *objs = fig_get_mod_obj_methods(&oc);
+                                for (int i = 0; i < oc; i++) {
+                                    if (strcmp(objs[i].module, ma) == 0 &&
+                                        strcmp(objs[i].function, fn) == 0 &&
+                                        strcmp(objs[i].method, word) == 0) {
+                                        const char *kind = objs[i].is_prop
+                                            ? "property" : "method";
+                                        buf_printf(&hb,
+                                            "```fig\n%s.%s: %s\n```\n%s",
+                                            module, word, kind,
+                                            objs[i].detail ? objs[i].detail : "");
+                                        break;
+                                    }
+                                }
                             }
                         }
                     }
                 }
+            }
+
+            /* Parameter hover: find enclosing function and look up param
+            ** in docstring for type info. line is 0-based from LSP. */
+            if (!hb.len && !module[0]) {
+                int cursor_line = line + 1; /* FigNode.line is 1-based */
+                FigNode *enclosing = find_enclosing_fn(program, cursor_line);
 
                 if (enclosing) {
                     for (int p = 0; p < enclosing->as.fn.param_count; p++) {

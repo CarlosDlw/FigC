@@ -1,0 +1,133 @@
+use flex
+
+# ===========================
+# flex module — Calculadora
+# ===========================
+
+let src = "(10 + 20) * 3 - 5"
+
+# --- Scanner: uso direto ---
+print("--- Scanner ---")
+let sc = flex.scanner(src)
+
+print("src:", sc.src)
+print("len:", sc.len)
+print("pos:", sc.pos)
+print("line:", sc.line)
+print("col:", sc.col)
+
+let first = sc.peek()
+print("peek:", first)
+let consumed = sc.advance()
+print("advance:", consumed)
+print("pos after advance:", sc.pos)
+
+sc.reset()
+print("pos after reset:", sc.pos)
+
+# --- Helpers ---
+print("")
+print("--- Helpers ---")
+print("is_digit('5'):", flex.is_digit("5"))
+print("is_digit('a'):", flex.is_digit("a"))
+print("is_alpha('z'):", flex.is_alpha("z"))
+print("is_alpha('9'):", flex.is_alpha("9"))
+print("is_alnum('a'):", flex.is_alnum("a"))
+print("is_alnum('1'):", flex.is_alnum("1"))
+print("is_space(' '):", flex.is_space(" "))
+print("is_space('x'):", flex.is_space("x"))
+print("char_code('A'):", flex.char_code("A"))
+print("from_code(65):", flex.from_code(65))
+
+# --- Lexer: tokenização ---
+print("")
+print("--- Lexer ---")
+let lex = flex.lexer(src)
+
+lex.skip(fn(sc) {
+    if (!flex.is_space(sc.peek())) {
+        return false
+    }
+    sc.skip_while(flex.is_space)
+    return true
+})
+
+lex.rule("NUMBER", fn(sc) {
+    if (!flex.is_digit(sc.peek())) {
+        return null
+    }
+    return sc.take_while(flex.is_digit)
+})
+
+lex.rule("PLUS",   "+")
+lex.rule("MINUS",  "-")
+lex.rule("STAR",   "*")
+lex.rule("SLASH",  "/")
+lex.rule("LPAREN", "(")
+lex.rule("RPAREN", ")")
+
+# Testar tokenização
+let tokens = lex.all()
+for tok in tokens {
+    print(f"  {tok.type}: '{tok.value}' at {tok.line}:{tok.col}")
+}
+
+# --- Parser: Pratt parsing ---
+print("")
+print("--- Parser: AST ---")
+lex.reset()
+
+let p = flex.parser(lex)
+
+p.prefix("NUMBER", fn(_p, tok) {
+    return {type: "Num", value: int(tok.value)}
+})
+
+p.prefix("LPAREN", fn(p, _tok) {
+    let inner = p.expr(0)
+    p.expect("RPAREN")
+    return inner
+})
+
+p.prefix("MINUS", fn(p, _tok) {
+    return {type: "Neg", operand: p.expr(60)}
+})
+
+p.infix("PLUS", 10, fn(p, left, _tok) {
+    return {type: "Add", left: left, right: p.expr(10)}
+})
+
+p.infix("MINUS", 10, fn(p, left, _tok) {
+    return {type: "Sub", left: left, right: p.expr(10)}
+})
+
+p.infix("STAR", 20, fn(p, left, _tok) {
+    return {type: "Mul", left: left, right: p.expr(20)}
+})
+
+p.infix("SLASH", 20, fn(p, left, _tok) {
+    return {type: "Div", left: left, right: p.expr(20)}
+})
+
+let ast = p.expr(0)
+print("AST:", ast)
+
+# --- Avaliador ---
+print("")
+print("--- Eval ---")
+
+fn eval(node) {
+    match node.type {
+        "Num" => { return node.value }
+        "Neg" => { return -eval(node.operand) }
+        "Add" => { return eval(node.left) + eval(node.right) }
+        "Sub" => { return eval(node.left) - eval(node.right) }
+        "Mul" => { return eval(node.left) * eval(node.right) }
+        "Div" => { return eval(node.left) / eval(node.right) }
+        _ => { print("unknown node:", node.type) }
+    }
+}
+
+let result = eval(ast)
+print(f"({src}) = {result}")
+# (10 + 20) * 3 - 5 = 85

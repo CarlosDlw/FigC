@@ -14,7 +14,7 @@ MYLIBS=
 
 FIG_T= fig
 
-CORE_O= fmem.o fintern.o farena.o fpool.o fobject.o fstring.o flex.o fparser.o fstate.o fctype.o fcheck.o ffunc.o ferror.o fmodule.o fcorolib.o fdo.o ftoml.o fregistry.o fmodlib_test.o fmodlib_arrays.o fmodlib_crypto.o fmodlib_csv.o fmodlib_date.o fmodlib_debug.o fmodlib_http.o fmodlib_io.o fmodlib_json.o fmodlib_math.o fmodlib_objects.o fmodlib_path.o fmodlib_regex.o fmodlib_runtime.o fmodlib_strings.o fmodlib_system.o fmodlib_term.o fmodlib_ffi.o fmodlib_sqlite.o fmodlib_socket.o flsp.o fchunk.o fcompiler.o fbvm.o
+CORE_O= fmem.o fintern.o farena.o fpool.o fobject.o fstring.o flex.o fparser.o fstate.o fctype.o fcheck.o ffunc.o ferror.o fmodule.o fcorolib.o fdo.o ftoml.o fregistry.o fmodlib_test.o fmodlib_arrays.o fmodlib_crypto.o fmodlib_csv.o fmodlib_date.o fmodlib_debug.o fmodlib_http.o fmodlib_io.o fmodlib_json.o fmodlib_math.o fmodlib_objects.o fmodlib_path.o fmodlib_regex.o fmodlib_runtime.o fmodlib_strings.o fmodlib_system.o fmodlib_term.o fmodlib_ffi.o fmodlib_flex.o fmodlib_sqlite.o fmodlib_socket.o flsp.o fchunk.o fcompiler.o fbvm.o
 
 FIG_O= fig.o
 

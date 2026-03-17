@@ -21,6 +21,7 @@
 #include "fmodlib_system.h"
 #include "fmodlib_term.h"
 #include "fmodlib_ffi.h"
+#include "fmodlib_flex.h"
 #include "fmodlib_sqlite.h"
 #include "fmodlib_socket.h"
 #include "fparser.h"
@@ -61,6 +62,7 @@ static FigModuleEntry module_table[] = {
     { "system", system_init },
     { "term", term_init },
     { "ffi", ffi_init },
+    { "flex", flex_mod_init },
     { "socket", socket_mod_init },
     { "sqlite", sqlite_init },
     { NULL, NULL }

@@ -86,6 +86,15 @@ typedef struct {
     FigType type;
 } ModProperty;
 
+/* --- Module object method (for LSP: module.fn() returns obj with these) --- */
+typedef struct {
+    const char *module;   /* e.g. "flex" */
+    const char *function; /* e.g. "scanner" */
+    const char *method;   /* e.g. "peek" */
+    int is_prop;          /* 1 = property, 0 = method */
+    const char *detail;   /* short description */
+} ModObjMethod;
+
 /* --- Check result --- */
 typedef struct {
     int errors;
@@ -132,5 +141,6 @@ const FnSignature      *fig_get_builtin_sigs(int *count);
 const char *const      *fig_get_valid_modules(int *count);
 const ModFnSignature   *fig_get_mod_fn_sigs(int *count);
 const ModProperty      *fig_get_mod_properties(int *count);
+const ModObjMethod     *fig_get_mod_obj_methods(int *count);
 
 #endif

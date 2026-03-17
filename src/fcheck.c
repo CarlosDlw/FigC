@@ -119,6 +119,7 @@ static void sym_pop_scope(SymTable *st, CheckCtx *ctx) {
     /* Check for unused symbols */
     for (SymEntry *e = s->entries; e; e = e->next) {
         if (e->used || skip_unused) continue;
+        if (e->name[0] == '_') continue;
         switch (e->kind) {
             case SYM_VAR:
                 fig_warning_report(ctx->source, ctx->filename, e->line, e->col,
@@ -222,9 +223,9 @@ static const FnSignature builtin_sigs[] = {
 ** ================================================================ */
 
 static const char *valid_modules[] = {
-    "arrays", "crypto", "csv", "date", "debug", "ffi", "figtest", "http", "io",
-    "json", "math", "objects", "path", "regex", "runtime", "socket", "sqlite",
-    "strings", "system", "term"
+    "arrays", "crypto", "csv", "date", "debug", "ffi", "figtest", "flex",
+    "http", "io", "json", "math", "objects", "path", "regex", "runtime",
+    "socket", "sqlite", "strings", "system", "term"
 };
 
 #define MODULE_COUNT (sizeof(valid_modules) / sizeof(valid_modules[0]))
@@ -745,6 +746,26 @@ static const ModFnSignature mod_fn_sigs[] = {
     { "ffi", "cast_double",   1, 1, TYPE_FLOAT, "value", "Cast value to double" },
     { "ffi", "cast_string",   1, 1, TYPE_STRING, "ptr", "Cast pointer to string" },
 
+    /* ---- flex (21) ---- */
+    { "flex", "scanner",          1, 1, TYPE_OBJECT, "src", "Create a character-level scanner" },
+    { "flex", "lexer",            1, 1, TYPE_OBJECT, "src", "Create a tokenizer from source" },
+    { "flex", "parser",           1, 1, TYPE_OBJECT, "lexer", "Create a Pratt parser from a lexer" },
+    { "flex", "is_digit",         1, 1, TYPE_BOOL,   "ch", "Check if char is digit" },
+    { "flex", "is_alpha",         1, 1, TYPE_BOOL,   "ch", "Check if char is letter" },
+    { "flex", "is_alnum",         1, 1, TYPE_BOOL,   "ch", "Check if char is alphanumeric" },
+    { "flex", "is_space",         1, 1, TYPE_BOOL,   "ch", "Check if char is whitespace" },
+    { "flex", "is_upper",         1, 1, TYPE_BOOL,   "ch", "Check if char is uppercase" },
+    { "flex", "is_lower",         1, 1, TYPE_BOOL,   "ch", "Check if char is lowercase" },
+    { "flex", "is_hex",           1, 1, TYPE_BOOL,   "ch", "Check if char is hexadecimal" },
+    { "flex", "is_punct",         1, 1, TYPE_BOOL,   "ch", "Check if char is punctuation" },
+    { "flex", "is_newline",       1, 1, TYPE_BOOL,   "ch", "Check if char is newline" },
+    { "flex", "char_code",        1, 1, TYPE_INT,    "ch", "Get char code of a character" },
+    { "flex", "from_code",        1, 1, TYPE_STRING,  "code", "Create char from code" },
+    { "flex", "token",            4, 5, TYPE_OBJECT, "type, value, line, col, pos?", "Create a token object" },
+    { "flex", "error",            1, 3, TYPE_NULL,   "msg, line?, col?", "Raise an error" },
+    { "flex", "error_unexpected", 1, 1, TYPE_NULL,   "token", "Raise unexpected token error" },
+    { "flex", "error_expected",   2, 2, TYPE_NULL,   "expected, got", "Raise expected token error" },
+
     /* ---- sqlite (28) ---- */
     { "sqlite", "open",           1, 1, TYPE_UNKNOWN, "path", "Open SQLite database" },
     { "sqlite", "close",          1, 1, TYPE_NULL, "db", "Close database connection" },
@@ -836,10 +857,80 @@ static const ModProperty mod_properties[] = {
     { "math", "EPSILON",   TYPE_FLOAT },
     { "path", "sep",       TYPE_STRING },
     { "path", "delimiter", TYPE_STRING },
+    { "flex", "VERSION",   TYPE_INT },
+    { "flex", "EOF",       TYPE_STRING },
     { "system", "args",    TYPE_LIST },
 };
 
 #define MOD_PROP_COUNT (sizeof(mod_properties) / sizeof(mod_properties[0]))
+
+/* ================================================================
+**  Module Object Methods (builtin module fn() → object shape)
+** ================================================================ */
+
+static const ModObjMethod mod_obj_methods[] = {
+    /* flex.scanner() methods */
+    { "flex", "scanner", "peek",       0, "Peek at current char" },
+    { "flex", "scanner", "peek_at",    0, "Peek at char at offset" },
+    { "flex", "scanner", "advance",    0, "Advance and return char" },
+    { "flex", "scanner", "advance_n",  0, "Advance n chars and return string" },
+    { "flex", "scanner", "try_match",  0, "Match a single char" },
+    { "flex", "scanner", "match_str",  0, "Match a string" },
+    { "flex", "scanner", "skip_while", 0, "Skip chars while predicate is true" },
+    { "flex", "scanner", "take_while", 0, "Take chars while predicate is true" },
+    { "flex", "scanner", "skip_until", 0, "Skip chars until char is found" },
+    { "flex", "scanner", "take_until", 0, "Take chars until char is found" },
+    { "flex", "scanner", "is_eof",     0, "Check if at end of input" },
+    { "flex", "scanner", "rest",       0, "Return remaining input" },
+    { "flex", "scanner", "slice",      0, "Slice input from start to end" },
+    { "flex", "scanner", "mark",       0, "Mark current position" },
+    { "flex", "scanner", "since",      0, "Get text since mark" },
+    { "flex", "scanner", "reset",      0, "Reset scanner to beginning" },
+    { "flex", "scanner", "src",        1, "Source string" },
+    { "flex", "scanner", "len",        1, "Source length" },
+    { "flex", "scanner", "pos",        1, "Current position" },
+    { "flex", "scanner", "line",       1, "Current line" },
+    { "flex", "scanner", "col",        1, "Current column" },
+    /* flex.lexer() methods */
+    { "flex", "lexer", "rule",         0, "Add a tokenization rule" },
+    { "flex", "lexer", "skip",         0, "Add a skip callback" },
+    { "flex", "lexer", "on_error",     0, "Set error handler" },
+    { "flex", "lexer", "next",         0, "Consume and return next token" },
+    { "flex", "lexer", "peek",         0, "Peek at next token" },
+    { "flex", "lexer", "expect",       0, "Expect and consume token type" },
+    { "flex", "lexer", "expect_value", 0, "Expect token type with value" },
+    { "flex", "lexer", "try_match",    0, "Match token type if present" },
+    { "flex", "lexer", "match_any",    0, "Match any of given token types" },
+    { "flex", "lexer", "is_eof",       0, "Check if at end of tokens" },
+    { "flex", "lexer", "all",          0, "Collect all tokens into list" },
+    { "flex", "lexer", "collect",      0, "Collect all tokens into list" },
+    { "flex", "lexer", "reset",        0, "Reset lexer to beginning" },
+    /* flex.parser() methods */
+    { "flex", "parser", "prefix",       0, "Register prefix parselet" },
+    { "flex", "parser", "infix",        0, "Register infix parselet" },
+    { "flex", "parser", "infix_right",  0, "Register right-assoc infix parselet" },
+    { "flex", "parser", "postfix",      0, "Register postfix parselet" },
+    { "flex", "parser", "stmt",         0, "Register statement parselet" },
+    { "flex", "parser", "expr",         0, "Parse expression with min precedence" },
+    { "flex", "parser", "parse",        0, "Parse full program" },
+    { "flex", "parser", "parse_stmt",   0, "Parse a single statement" },
+    { "flex", "parser", "block",        0, "Parse block of statements" },
+    { "flex", "parser", "expect",       0, "Expect and consume token type" },
+    { "flex", "parser", "expect_value", 0, "Expect token type with value" },
+    { "flex", "parser", "try_match",    0, "Match token type if present" },
+    { "flex", "parser", "match_value",  0, "Match token type with value" },
+    { "flex", "parser", "match_any",    0, "Match any of given token types" },
+    { "flex", "parser", "peek",         0, "Peek at current token" },
+    { "flex", "parser", "peek_is",      0, "Check if next token is type" },
+    { "flex", "parser", "peek_is_value",0, "Check if next token is type with value" },
+    { "flex", "parser", "is_eof",       0, "Check if at end of tokens" },
+    { "flex", "parser", "error",        0, "Raise a parser error" },
+    { "flex", "parser", "sep_by",       0, "Parse items separated by delimiter" },
+    { "flex", "parser", "many",         0, "Parse zero or more items" },
+    { "flex", "parser", "between",      0, "Parse item between delimiters" },
+};
+
+#define MOD_OBJ_COUNT (sizeof(mod_obj_methods) / sizeof(mod_obj_methods[0]))
 
 /* ================================================================
 **  Signature Lookup Functions
@@ -3625,4 +3716,9 @@ const ModFnSignature *fig_get_mod_fn_sigs(int *count) {
 const ModProperty *fig_get_mod_properties(int *count) {
     *count = MOD_PROP_COUNT;
     return (const ModProperty *)mod_properties;
+}
+
+const ModObjMethod *fig_get_mod_obj_methods(int *count) {
+    *count = MOD_OBJ_COUNT;
+    return mod_obj_methods;
 }

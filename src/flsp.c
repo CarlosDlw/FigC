@@ -1085,6 +1085,38 @@ static void collect_dot_user(FigNode *prog, const char *mod,
                 free(ext_src);
             }
 
+            /* Builtin module: let x = mod.fn() → resolve obj methods */
+            if (init->type == NODE_METHOD_CALL &&
+                init->as.method_call.object &&
+                init->as.method_call.object->type == NODE_IDENT &&
+                init->as.method_call.name) {
+                const char *mod_alias = init->as.method_call.object->as.name;
+                const char *fn_name = init->as.method_call.name;
+                int obj_count;
+                const ModObjMethod *objs = fig_get_mod_obj_methods(&obj_count);
+                int found = 0;
+                for (int i = 0; i < obj_count; i++) {
+                    if (strcmp(objs[i].module, mod_alias) != 0 ||
+                        strcmp(objs[i].function, fn_name) != 0) continue;
+                    if (prefix[0] && strncmp(objs[i].method, prefix,
+                                             strlen(prefix)) != 0)
+                        continue;
+                    if (!*first) buf_cat(b, ",");
+                    *first = 0;
+                    found = 1;
+                    int kind = objs[i].is_prop ? 10 : 2; /* Property or Method */
+                    buf_cat(b, "{\"label\":\"");
+                    buf_cat(b, objs[i].method);
+                    buf_printf(b, "\",\"kind\":%d", kind);
+                    if (objs[i].detail && objs[i].detail[0]) {
+                        buf_cat(b, ",\"detail\":");
+                        buf_json_string(b, objs[i].detail);
+                    }
+                    buf_cat(b, "}");
+                }
+                if (found) return;
+            }
+
             /* let x = { key: val, ... } → object literal */
             if (init->type == NODE_OBJECT_LIT) {
                 emit_object_keys(init, prefix, b, first);
@@ -3038,6 +3070,28 @@ static void handle_hover(const char *msg, int id) {
                                         module);
                                     break;
                                 }
+                            }
+                        }
+                    }
+                    /* Builtin module object: let sc = flex.scanner(...) */
+                    if (!hb.len && s->as.let.init->type == NODE_METHOD_CALL &&
+                        s->as.let.init->as.method_call.object &&
+                        s->as.let.init->as.method_call.object->type == NODE_IDENT &&
+                        s->as.let.init->as.method_call.name) {
+                        const char *mod_alias = s->as.let.init->as.method_call.object->as.name;
+                        const char *fn_name = s->as.let.init->as.method_call.name;
+                        int obj_count;
+                        const ModObjMethod *objs = fig_get_mod_obj_methods(&obj_count);
+                        for (int i = 0; i < obj_count; i++) {
+                            if (strcmp(objs[i].module, mod_alias) == 0 &&
+                                strcmp(objs[i].function, fn_name) == 0 &&
+                                strcmp(objs[i].method, word) == 0) {
+                                const char *kind = objs[i].is_prop ? "property" : "method";
+                                buf_printf(&hb,
+                                    "```fig\n%s.%s: %s\n```\n%s",
+                                    module, word, kind,
+                                    objs[i].detail ? objs[i].detail : "");
+                                break;
                             }
                         }
                     }

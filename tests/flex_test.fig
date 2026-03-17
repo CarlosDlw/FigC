@@ -1,0 +1,588 @@
+use figtest
+use flex
+
+# === flex module tests ===
+
+figtest.describe("flex helpers", fn() {
+    figtest.test("is_digit", fn() {
+        figtest.assertEq(flex.is_digit("0"), true)
+        figtest.assertEq(flex.is_digit("9"), true)
+        figtest.assertEq(flex.is_digit("a"), false)
+        figtest.assertEq(flex.is_digit(""), false)
+    })
+
+    figtest.test("is_alpha", fn() {
+        figtest.assertEq(flex.is_alpha("a"), true)
+        figtest.assertEq(flex.is_alpha("Z"), true)
+        figtest.assertEq(flex.is_alpha("5"), false)
+    })
+
+    figtest.test("is_alnum", fn() {
+        figtest.assertEq(flex.is_alnum("a"), true)
+        figtest.assertEq(flex.is_alnum("3"), true)
+        figtest.assertEq(flex.is_alnum("!"), false)
+    })
+
+    figtest.test("is_space", fn() {
+        figtest.assertEq(flex.is_space(" "), true)
+        figtest.assertEq(flex.is_space("x"), false)
+    })
+
+    figtest.test("is_upper / is_lower", fn() {
+        figtest.assertEq(flex.is_upper("A"), true)
+        figtest.assertEq(flex.is_upper("a"), false)
+        figtest.assertEq(flex.is_lower("a"), true)
+        figtest.assertEq(flex.is_lower("A"), false)
+    })
+
+    figtest.test("is_hex", fn() {
+        figtest.assertEq(flex.is_hex("f"), true)
+        figtest.assertEq(flex.is_hex("A"), true)
+        figtest.assertEq(flex.is_hex("9"), true)
+        figtest.assertEq(flex.is_hex("g"), false)
+    })
+
+    figtest.test("is_punct", fn() {
+        figtest.assertEq(flex.is_punct("!"), true)
+        figtest.assertEq(flex.is_punct("@"), true)
+        figtest.assertEq(flex.is_punct("a"), false)
+    })
+
+    figtest.test("is_newline", fn() {
+        figtest.assertEq(flex.is_newline("\n"), true)
+        figtest.assertEq(flex.is_newline("x"), false)
+    })
+
+    figtest.test("char_code / from_code", fn() {
+        figtest.assertEq(flex.char_code("A"), 65)
+        figtest.assertEq(flex.char_code("0"), 48)
+        figtest.assertEq(flex.from_code(65), "A")
+        figtest.assertEq(flex.from_code(48), "0")
+    })
+
+    figtest.test("constants", fn() {
+        figtest.assertEq(flex.VERSION, 1)
+        figtest.assertEq(flex.EOF, "EOF")
+    })
+})
+
+figtest.describe("flex scanner", fn() {
+    figtest.test("peek without advance", fn() {
+        let sc = flex.scanner("abc")
+        figtest.assertEq(sc.peek(), "a")
+        figtest.assertEq(sc.peek(), "a")
+    })
+
+    figtest.test("advance returns char", fn() {
+        let sc = flex.scanner("xyz")
+        figtest.assertEq(sc.advance(), "x")
+        figtest.assertEq(sc.advance(), "y")
+        figtest.assertEq(sc.advance(), "z")
+        figtest.assertEq(sc.advance(), "")
+    })
+
+    figtest.test("peek_at", fn() {
+        let sc = flex.scanner("hello")
+        figtest.assertEq(sc.peek_at(0), "h")
+        figtest.assertEq(sc.peek_at(1), "e")
+        figtest.assertEq(sc.peek_at(4), "o")
+        figtest.assertEq(sc.peek_at(5), "")
+    })
+
+    figtest.test("advance_n", fn() {
+        let sc = flex.scanner("abcdef")
+        let chunk = sc.advance_n(3)
+        figtest.assertEq(chunk, "abc")
+    })
+
+    figtest.test("try_match char", fn() {
+        let sc = flex.scanner("ab")
+        figtest.assertEq(sc.try_match("a"), true)
+        figtest.assertEq(sc.try_match("a"), false)
+        figtest.assertEq(sc.try_match("b"), true)
+    })
+
+    figtest.test("match_str", fn() {
+        let sc = flex.scanner("hello world")
+        figtest.assertEq(sc.match_str("hello"), true)
+        figtest.assertEq(sc.match_str("xyz"), false)
+        figtest.assertEq(sc.match_str(" world"), true)
+    })
+
+    figtest.test("is_eof", fn() {
+        let sc = flex.scanner("ab")
+        figtest.assertEq(sc.is_eof(), false)
+        sc.advance()
+        sc.advance()
+        figtest.assertEq(sc.is_eof(), true)
+    })
+
+    figtest.test("take_while", fn() {
+        let sc = flex.scanner("123abc")
+        let digits = sc.take_while(flex.is_digit)
+        figtest.assertEq(digits, "123")
+        figtest.assertEq(sc.peek(), "a")
+    })
+
+    figtest.test("skip_while", fn() {
+        let sc = flex.scanner("   hello")
+        let count = sc.skip_while(flex.is_space)
+        figtest.assertEq(count, 3)
+        figtest.assertEq(sc.peek(), "h")
+    })
+
+    figtest.test("take_until", fn() {
+        let sc = flex.scanner("hello:world")
+        let before = sc.take_until(":")
+        figtest.assertEq(before, "hello")
+        figtest.assertEq(sc.peek(), ":")
+    })
+
+    figtest.test("skip_until", fn() {
+        let sc = flex.scanner("skip_to_x_here")
+        let _n = sc.skip_until("x")
+        figtest.assertEq(sc.peek(), "x")
+    })
+
+    figtest.test("rest", fn() {
+        let sc = flex.scanner("abcdef")
+        sc.advance_n(3)
+        figtest.assertEq(sc.rest(), "def")
+    })
+
+    figtest.test("slice", fn() {
+        let sc = flex.scanner("hello world")
+        figtest.assertEq(sc.slice(0, 5), "hello")
+        figtest.assertEq(sc.slice(6, 11), "world")
+    })
+
+    figtest.test("mark and since", fn() {
+        let sc = flex.scanner("abcdef")
+        sc.advance()
+        let m = sc.mark()
+        sc.advance_n(3)
+        figtest.assertEq(sc.since(m), "bcd")
+    })
+
+    figtest.test("reset", fn() {
+        let sc = flex.scanner("abc")
+        sc.advance_n(3)
+        figtest.assertEq(sc.is_eof(), true)
+        sc.reset()
+        figtest.assertEq(sc.peek(), "a")
+        figtest.assertEq(sc.is_eof(), false)
+    })
+})
+
+figtest.describe("flex lexer", fn() {
+    figtest.test("tokenize numbers and operators", fn() {
+        let lex = flex.lexer("10 + 20")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("NUMBER", fn(sc) {
+            if (!flex.is_digit(sc.peek())) { return null }
+            return sc.take_while(flex.is_digit)
+        })
+        lex.rule("PLUS", "+")
+
+        let tokens = lex.all()
+        figtest.assertEq(tokens[0].type, "NUMBER")
+        figtest.assertEq(tokens[0].value, "10")
+        figtest.assertEq(tokens[1].type, "PLUS")
+        figtest.assertEq(tokens[1].value, "+")
+        figtest.assertEq(tokens[2].type, "NUMBER")
+        figtest.assertEq(tokens[2].value, "20")
+    })
+
+    figtest.test("keyword list rule with word boundary", fn() {
+        let lex = flex.lexer("let letter")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("KEYWORD", ["let", "fn", "if"])
+        lex.rule("IDENT", fn(sc) {
+            if (!flex.is_alpha(sc.peek())) { return null }
+            return sc.take_while(fn(c) { return flex.is_alnum(c) || c == "_" })
+        })
+
+        let tokens = lex.all()
+        figtest.assertEq(tokens[0].type, "KEYWORD")
+        figtest.assertEq(tokens[0].value, "let")
+        figtest.assertEq(tokens[1].type, "IDENT")
+        figtest.assertEq(tokens[1].value, "letter")
+    })
+
+    figtest.test("peek and next", fn() {
+        let lex = flex.lexer("a b")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("IDENT", fn(sc) {
+            if (!flex.is_alpha(sc.peek())) { return null }
+            return sc.take_while(flex.is_alpha)
+        })
+
+        let peeked = lex.peek()
+        figtest.assertEq(peeked.value, "a")
+
+        let consumed = lex.next()
+        figtest.assertEq(consumed.value, "a")
+
+        let second = lex.next()
+        figtest.assertEq(second.value, "b")
+    })
+
+    figtest.test("expect and match", fn() {
+        let lex = flex.lexer("1 + 2")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("NUMBER", fn(sc) {
+            if (!flex.is_digit(sc.peek())) { return null }
+            return sc.take_while(flex.is_digit)
+        })
+        lex.rule("PLUS", "+")
+        lex.rule("MINUS", "-")
+
+        let n1 = lex.expect("NUMBER")
+        figtest.assertEq(n1.value, "1")
+
+        let _op = lex.try_match("MINUS")
+        figtest.assertEq(_op, null)
+
+        let op2 = lex.try_match("PLUS")
+        figtest.assertEq(op2.value, "+")
+    })
+
+    figtest.test("is_eof", fn() {
+        let lex = flex.lexer("x")
+
+        lex.rule("IDENT", fn(sc) {
+            if (!flex.is_alpha(sc.peek())) { return null }
+            return sc.take_while(flex.is_alpha)
+        })
+
+        figtest.assertEq(lex.is_eof(), false)
+        lex.next()
+        figtest.assertEq(lex.is_eof(), true)
+    })
+
+    figtest.test("token positions", fn() {
+        let lex = flex.lexer("a bc")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("IDENT", fn(sc) {
+            if (!flex.is_alpha(sc.peek())) { return null }
+            return sc.take_while(flex.is_alpha)
+        })
+
+        let t1 = lex.next()
+        figtest.assertEq(t1.line, 1)
+        figtest.assertEq(t1.col, 1)
+
+        let t2 = lex.next()
+        figtest.assertEq(t2.line, 1)
+        figtest.assertEq(t2.col, 3)
+    })
+
+    figtest.test("reset", fn() {
+        let lex = flex.lexer("42")
+
+        lex.rule("NUMBER", fn(sc) {
+            if (!flex.is_digit(sc.peek())) { return null }
+            return sc.take_while(flex.is_digit)
+        })
+
+        let t1 = lex.next()
+        figtest.assertEq(t1.value, "42")
+        figtest.assertEq(lex.is_eof(), true)
+
+        lex.reset()
+        let t2 = lex.next()
+        figtest.assertEq(t2.value, "42")
+    })
+})
+
+figtest.describe("flex parser", fn() {
+    figtest.test("simple addition", fn() {
+        let lex = flex.lexer("1 + 2")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("NUMBER", fn(sc) {
+            if (!flex.is_digit(sc.peek())) { return null }
+            return sc.take_while(flex.is_digit)
+        })
+        lex.rule("PLUS", "+")
+
+        let p = flex.parser(lex)
+
+        p.prefix("NUMBER", fn(_p, tok) {
+            return {type: "Num", value: int(tok.value)}
+        })
+
+        p.infix("PLUS", 10, fn(p, left, _tok) {
+            return {type: "Add", left: left, right: p.expr(10)}
+        })
+
+        let ast = p.expr(0)
+        figtest.assertEq(ast.type, "Add")
+        figtest.assertEq(ast.left.value, 1)
+        figtest.assertEq(ast.right.value, 2)
+    })
+
+    figtest.test("precedence: mul over add", fn() {
+        let lex = flex.lexer("1 + 2 * 3")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("NUMBER", fn(sc) {
+            if (!flex.is_digit(sc.peek())) { return null }
+            return sc.take_while(flex.is_digit)
+        })
+        lex.rule("PLUS", "+")
+        lex.rule("STAR", "*")
+
+        let p = flex.parser(lex)
+
+        p.prefix("NUMBER", fn(_p, tok) {
+            return {type: "Num", value: int(tok.value)}
+        })
+
+        p.infix("PLUS", 10, fn(p, left, _tok) {
+            return {type: "Add", left: left, right: p.expr(10)}
+        })
+
+        p.infix("STAR", 20, fn(p, left, _tok) {
+            return {type: "Mul", left: left, right: p.expr(20)}
+        })
+
+        let ast = p.expr(0)
+        # Should be Add(1, Mul(2, 3)) — mul binds tighter
+        figtest.assertEq(ast.type, "Add")
+        figtest.assertEq(ast.left.value, 1)
+        figtest.assertEq(ast.right.type, "Mul")
+        figtest.assertEq(ast.right.left.value, 2)
+        figtest.assertEq(ast.right.right.value, 3)
+    })
+
+    figtest.test("parenthesized expression", fn() {
+        let lex = flex.lexer("(1 + 2) * 3")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("NUMBER", fn(sc) {
+            if (!flex.is_digit(sc.peek())) { return null }
+            return sc.take_while(flex.is_digit)
+        })
+        lex.rule("PLUS", "+")
+        lex.rule("STAR", "*")
+        lex.rule("LPAREN", "(")
+        lex.rule("RPAREN", ")")
+
+        let p = flex.parser(lex)
+
+        p.prefix("NUMBER", fn(_p, tok) {
+            return {type: "Num", value: int(tok.value)}
+        })
+
+        p.prefix("LPAREN", fn(p, _tok) {
+            let inner = p.expr(0)
+            p.expect("RPAREN")
+            return inner
+        })
+
+        p.infix("PLUS", 10, fn(p, left, _tok) {
+            return {type: "Add", left: left, right: p.expr(10)}
+        })
+
+        p.infix("STAR", 20, fn(p, left, _tok) {
+            return {type: "Mul", left: left, right: p.expr(20)}
+        })
+
+        let ast = p.expr(0)
+        # Should be Mul(Add(1, 2), 3)
+        figtest.assertEq(ast.type, "Mul")
+        figtest.assertEq(ast.left.type, "Add")
+        figtest.assertEq(ast.left.left.value, 1)
+        figtest.assertEq(ast.left.right.value, 2)
+        figtest.assertEq(ast.right.value, 3)
+    })
+
+    figtest.test("unary prefix", fn() {
+        let lex = flex.lexer("-5")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("NUMBER", fn(sc) {
+            if (!flex.is_digit(sc.peek())) { return null }
+            return sc.take_while(flex.is_digit)
+        })
+        lex.rule("MINUS", "-")
+
+        let p = flex.parser(lex)
+
+        p.prefix("NUMBER", fn(_p, tok) {
+            return {type: "Num", value: int(tok.value)}
+        })
+
+        p.prefix("MINUS", fn(p, _tok) {
+            return {type: "Neg", operand: p.expr(60)}
+        })
+
+        let ast = p.expr(0)
+        figtest.assertEq(ast.type, "Neg")
+        figtest.assertEq(ast.operand.value, 5)
+    })
+
+    figtest.test("calculator eval", fn() {
+        let lex = flex.lexer("(10 + 20) * 3 - 5")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("NUMBER", fn(sc) {
+            if (!flex.is_digit(sc.peek())) { return null }
+            return sc.take_while(flex.is_digit)
+        })
+        lex.rule("PLUS",   "+")
+        lex.rule("MINUS",  "-")
+        lex.rule("STAR",   "*")
+        lex.rule("SLASH",  "/")
+        lex.rule("LPAREN", "(")
+        lex.rule("RPAREN", ")")
+
+        let p = flex.parser(lex)
+
+        p.prefix("NUMBER", fn(_p, tok) {
+            return {type: "Num", value: int(tok.value)}
+        })
+        p.prefix("LPAREN", fn(p, _tok) {
+            let inner = p.expr(0)
+            p.expect("RPAREN")
+            return inner
+        })
+        p.prefix("MINUS", fn(p, _tok) {
+            return {type: "Neg", operand: p.expr(60)}
+        })
+        p.infix("PLUS", 10, fn(p, left, _tok) {
+            return {type: "Add", left: left, right: p.expr(10)}
+        })
+        p.infix("MINUS", 10, fn(p, left, _tok) {
+            return {type: "Sub", left: left, right: p.expr(10)}
+        })
+        p.infix("STAR", 20, fn(p, left, _tok) {
+            return {type: "Mul", left: left, right: p.expr(20)}
+        })
+        p.infix("SLASH", 20, fn(p, left, _tok) {
+            return {type: "Div", left: left, right: p.expr(20)}
+        })
+
+        fn eval(node) {
+            match node.type {
+                "Num" => { return node.value }
+                "Neg" => { return -eval(node.operand) }
+                "Add" => { return eval(node.left) + eval(node.right) }
+                "Sub" => { return eval(node.left) - eval(node.right) }
+                "Mul" => { return eval(node.left) * eval(node.right) }
+                "Div" => { return eval(node.left) / eval(node.right) }
+                _ => { throw(f"Unknown node type: {node.type}") }
+            }
+        }
+
+        let ast = p.expr(0)
+        let result = eval(ast)
+        figtest.assertEq(result, 85)
+    })
+
+    figtest.test("peek_is and match on parser", fn() {
+        let lex = flex.lexer("+ -")
+
+        lex.skip(fn(sc) {
+            if (!flex.is_space(sc.peek())) { return false }
+            sc.skip_while(flex.is_space)
+            return true
+        })
+
+        lex.rule("PLUS", "+")
+        lex.rule("MINUS", "-")
+
+        let p = flex.parser(lex)
+
+        figtest.assertEq(p.peek_is("PLUS"), true)
+        figtest.assertEq(p.peek_is("MINUS"), false)
+
+        let tok = p.try_match("PLUS")
+        figtest.assertEq(tok.value, "+")
+
+        figtest.assertEq(p.peek_is("MINUS"), true)
+    })
+
+    figtest.test("is_eof on parser", fn() {
+        let lex = flex.lexer("x")
+
+        lex.rule("IDENT", fn(sc) {
+            if (!flex.is_alpha(sc.peek())) { return null }
+            return sc.take_while(flex.is_alpha)
+        })
+
+        let p = flex.parser(lex)
+        figtest.assertEq(p.is_eof(), false)
+        p.prefix("IDENT", fn(_p, tok) {
+            return tok.value
+        })
+        p.expr(0)
+        figtest.assertEq(p.is_eof(), true)
+    })
+})
+
+figtest.describe("flex token helper", fn() {
+    figtest.test("flex.token creates token object", fn() {
+        let tok = flex.token("NUMBER", "42", 1, 5)
+        figtest.assertEq(tok.type, "NUMBER")
+        figtest.assertEq(tok.value, "42")
+        figtest.assertEq(tok.line, 1)
+        figtest.assertEq(tok.col, 5)
+    })
+})

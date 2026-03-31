@@ -4,6 +4,10 @@ fn saudacao() {
 
 saudacao()  # Olá, mundo!
 
+## Adds two numbers.
+## @param a int
+## @param b int
+## @return int
 fn soma(a, b) {
     return a + b
 }
@@ -45,11 +49,11 @@ fn verificar(x) {
     return x * 2
 }
 
-let dobro = fn(x) {
+let dobro2 = fn(x) {
     return x * 2
 }
 
-print(dobro(5))  # 10
+print(dobro2(5))  # 10
 
 
 
@@ -57,8 +61,8 @@ fn aplicar(funcao, valor) {
     return funcao(valor)
 }
 
-let resultado = aplicar(fn(x) { return x * x }, 4)
-print(resultado)  # 16
+let resultado2 = aplicar(fn(x) { return x * x }, 4)
+print(resultado2)  # 16
 
 fn criar_multiplicador(fator) {
     return fn(x) {

@@ -196,6 +196,11 @@ struct FigStructDef {
     int method_count;
     char **method_names;            /* owned */
     struct FigNode **method_nodes;  /* borrowed from AST (NODE_FN_DECL) */
+    struct {
+        char *name;
+        FigValue value;
+    } *captures;
+    int capture_count;
 };
 
 struct FigInstance {

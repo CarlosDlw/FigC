@@ -87,8 +87,18 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
         case OP_ADD: {
             FigValue b = POP();
             FigValue a = POP();
+            /* list concatenation */
+            if (IS_LIST(a) && IS_LIST(b)) {
+                FigList *la = AS_LIST(a);
+                FigList *lb = AS_LIST(b);
+                FigList *result = fig_list_new();
+                for (int i = 0; i < la->count; i++)
+                    fig_list_push(result, fig_value_copy(la->items[i]));
+                for (int i = 0; i < lb->count; i++)
+                    fig_list_push(result, fig_value_copy(lb->items[i]));
+                PUSH(fig_list(result));
             /* string concatenation */
-            if (IS_STRING(a) || IS_STRING(b)) {
+            } else if (IS_STRING(a) || IS_STRING(b)) {
                 char *ls = IS_STRING(a) ? AS_STRING(a) : fig_value_tostring(a);
                 char *rs = IS_STRING(b) ? AS_STRING(b) : fig_value_tostring(b);
                 size_t la = strlen(ls), ra = strlen(rs);
@@ -415,6 +425,11 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
                             break;
                         }
                         fig_state_push_scope(state);
+                        /* Inject struct captures (module-level vars) */
+                        for (int ci = 0; ci < def->capture_count; ci++) {
+                            fig_state_declare(state, def->captures[ci].name,
+                                              fig_value_copy(def->captures[ci].value));
+                        }
                         inst->ref_count++;
                         fig_state_declare(state, "this", fig_instance(inst));
                         for (int j = 0; j < method->as.fn.param_count; j++) {
@@ -952,6 +967,8 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
                 def->method_names[i] = fig_strdup(node->as.struct_decl.methods[i]->as.fn.name);
                 def->method_nodes[i] = node->as.struct_decl.methods[i];
             }
+            /* Capture free variables from method bodies (for module scope) */
+            fig_struct_capture(def, def->method_nodes, def->method_count, state);
             fig_state_declare(state, def->name, fig_struct_def(def));
             break;
         }
@@ -1022,6 +1039,45 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
                     result = fig_bvm_call_function(AS_FUNCTION(*fn_val),
                                                         args, argc,
                                                         instr->line, state);
+                } else if (IS_STRUCT_DEF(*fn_val)) {
+                    FigStructDef *def = AS_STRUCT_DEF(*fn_val);
+                    FigInstance *inst = fig_instance_new(def);
+                    for (int i = 0; i < def->field_count; i++) {
+                        FigValue fval = def->field_defaults[i]
+                            ? bvm_eval(def->field_defaults[i], state)
+                            : fig_null();
+                        fig_object_set(inst->fields, def->field_names[i], fval);
+                    }
+                    for (int i = 0; i < def->method_count; i++) {
+                        if (strcmp(def->method_names[i], "init") == 0) {
+                            FigNode *method_node = def->method_nodes[i];
+                            if (argc != method_node->as.fn.param_count) {
+                                fig_runtime_error(state, instr->line,
+                                    "'%s' init expects %d arguments, got %d",
+                                    def->name, method_node->as.fn.param_count, argc);
+                                FigValue iv = fig_instance(inst);
+                                fig_value_free(&iv);
+                                result = fig_null();
+                                goto method_call_done;
+                            }
+                            fig_state_push_scope(state);
+                            /* Inject struct captures (module-level vars) */
+                            for (int ci = 0; ci < def->capture_count; ci++) {
+                                fig_state_declare(state, def->captures[ci].name,
+                                                  fig_value_copy(def->captures[ci].value));
+                            }
+                            inst->ref_count++;
+                            fig_state_declare(state, "this", fig_instance(inst));
+                            for (int j = 0; j < method_node->as.fn.param_count; j++) {
+                                fig_state_declare(state, method_node->as.fn.params[j],
+                                                  j < argc ? args[j] : fig_null());
+                            }
+                            bvm_exec(method_node->as.fn.body, state);
+                            fig_state_pop_scope(state);
+                            break;
+                        }
+                    }
+                    result = fig_instance(inst);
                 } else {
                     fig_runtime_error(state, instr->line,
                         "'%s' is not callable", method_name);
@@ -1052,6 +1108,11 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
                     return 1;
                 }
                 fig_state_push_scope(state);
+                /* Inject struct captures (module-level vars) */
+                for (int i = 0; i < def->capture_count; i++) {
+                    fig_state_declare(state, def->captures[i].name,
+                                      fig_value_copy(def->captures[i].value));
+                }
                 inst->ref_count++;
                 fig_state_declare(state, "this", fig_instance(inst));
                 for (int i = 0; i < method->as.fn.param_count; i++) {
@@ -1070,6 +1131,7 @@ int fig_bvm_execute(FigChunk *chunk, FigState *state, FigValue *out_result) {
                 return 1;
             }
 
+            method_call_done:
             sp -= (argc + 1);
             PUSH(result);
             break;

@@ -32,9 +32,9 @@ struct Pessoa {
     }
 }
 
-let p = Pessoa("Maria", 25)
-print(p.nome)   # Maria
-print(p.idade)  # 25
+let p2 = Pessoa("Maria", 25)
+print(p2.nome)   # Maria
+print(p2.idade)  # 25
 
 
 ## Dentro de métodos, `this` se refere à instancia atual

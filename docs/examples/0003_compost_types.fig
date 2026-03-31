@@ -51,9 +51,17 @@ print(pessoa.telefone)  # null
 let config2 = {
     db: {
         host: "localhost",
-        port: 5432
+        port: 5432,
+        field: {
+            field1: {
+                field2: {
+                    field3: "value"
+                }
+            }
+        }
     },
     debug: false
 }
-print(config2.db.host)  # localhost
 
+print(config2.db.host)  # localhost
+config2.db.field.field1.field2.field3

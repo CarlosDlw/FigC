@@ -955,39 +955,56 @@ static int is_valid_module(const char *name) {
 **  Dynamic File-Module Signature Registry
 ** ================================================================ */
 
-#define MAX_FILE_MOD_FNS  256
-#define MAX_FILE_MOD_PROPS 128
-#define MAX_FILE_MODS      64
+#define FILE_MOD_INIT_CAP 64
 
-static ModFnSignature file_mod_fn_sigs[MAX_FILE_MOD_FNS];
+static ModFnSignature *file_mod_fn_sigs = NULL;
 static int file_mod_fn_count = 0;
+static int file_mod_fn_cap = 0;
 
-static ModProperty file_mod_props[MAX_FILE_MOD_PROPS];
+static ModProperty *file_mod_props = NULL;
 static int file_mod_prop_count = 0;
+static int file_mod_prop_cap = 0;
 
 /* Checker-side cache: canonical paths of already checked file modules */
-static char *checked_file_mods[MAX_FILE_MODS];
+static char **checked_file_mods = NULL;
 static int checked_file_mod_count = 0;
+static int checked_file_mod_cap = 0;
 
 static void file_mod_registry_reset(void) {
     for (int i = 0; i < file_mod_fn_count; i++) {
         fig_free((char *)file_mod_fn_sigs[i].module);
         fig_free((char *)file_mod_fn_sigs[i].name);
     }
+    fig_free(file_mod_fn_sigs);
+    file_mod_fn_sigs = NULL;
     file_mod_fn_count = 0;
+    file_mod_fn_cap = 0;
+
     for (int i = 0; i < file_mod_prop_count; i++) {
         fig_free((char *)file_mod_props[i].module);
         fig_free((char *)file_mod_props[i].name);
     }
+    fig_free(file_mod_props);
+    file_mod_props = NULL;
     file_mod_prop_count = 0;
+    file_mod_prop_cap = 0;
+
     for (int i = 0; i < checked_file_mod_count; i++)
         fig_free(checked_file_mods[i]);
+    fig_free(checked_file_mods);
+    checked_file_mods = NULL;
     checked_file_mod_count = 0;
+    checked_file_mod_cap = 0;
 }
 
 static void file_mod_add_fn(const char *module, const char *name,
                             int min_argc, int max_argc, FigType ret) {
-    if (file_mod_fn_count >= MAX_FILE_MOD_FNS) return;
+    if (file_mod_fn_count >= file_mod_fn_cap) {
+        file_mod_fn_cap = file_mod_fn_cap ? file_mod_fn_cap * 2
+                                          : FILE_MOD_INIT_CAP;
+        file_mod_fn_sigs = fig_realloc(file_mod_fn_sigs,
+                                       sizeof(ModFnSignature) * file_mod_fn_cap);
+    }
     ModFnSignature *s = &file_mod_fn_sigs[file_mod_fn_count++];
     s->module = fig_strdup(module);
     s->name = fig_strdup(name);
@@ -1000,7 +1017,12 @@ static void file_mod_add_fn(const char *module, const char *name,
 
 static void file_mod_add_prop(const char *module, const char *name,
                               FigType type) {
-    if (file_mod_prop_count >= MAX_FILE_MOD_PROPS) return;
+    if (file_mod_prop_count >= file_mod_prop_cap) {
+        file_mod_prop_cap = file_mod_prop_cap ? file_mod_prop_cap * 2
+                                              : FILE_MOD_INIT_CAP;
+        file_mod_props = fig_realloc(file_mod_props,
+                                     sizeof(ModProperty) * file_mod_prop_cap);
+    }
     ModProperty *p = &file_mod_props[file_mod_prop_count++];
     p->module = fig_strdup(module);
     p->name = fig_strdup(name);
@@ -1153,7 +1175,12 @@ static void check_docstring(const char *doc, FigNode *fn_node,
 }
 
 static void file_mod_mark_checked(const char *canonical) {
-    if (checked_file_mod_count >= MAX_FILE_MODS) return;
+    if (checked_file_mod_count >= checked_file_mod_cap) {
+        checked_file_mod_cap = checked_file_mod_cap ? checked_file_mod_cap * 2
+                                                    : FILE_MOD_INIT_CAP;
+        checked_file_mods = fig_realloc(checked_file_mods,
+                                        sizeof(char *) * checked_file_mod_cap);
+    }
     checked_file_mods[checked_file_mod_count++] = fig_strdup(canonical);
 }
 
@@ -1967,6 +1994,16 @@ static FigType check_expr(FigNode *node, CheckCtx *ctx) {
                         lookup_module_fn_sig(obj_name, fn_name);
 
                     if (!sig) {
+                        /* Check if it's a struct constructor (mod.Struct(...))
+                        ** or a callable property (e.g. let InitWindow = ffi.func(...)) */
+                        const ModProperty *prop =
+                            lookup_module_property(obj_name, fn_name);
+                        if (prop) {
+                            e->used = 1;
+                            if (prop->type == TYPE_STRUCT_DEF)
+                                return TYPE_INSTANCE;
+                            return TYPE_UNKNOWN; /* callable variable */
+                        }
                         fig_error_report(ctx->source, ctx->filename,
                             node->line, node->col,
                             "module '%s' has no function '%s'",

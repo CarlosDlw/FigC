@@ -274,3 +274,56 @@ FigFunction *fig_make_block_closure(FigNode *body, FigState *state) {
     capture_from_state(fn, &fv, state);
     return fn;
 }
+
+/* ── Struct method closure capture ────────────────────────────── */
+
+void fig_struct_capture(FigStructDef *def, FigNode **method_nodes,
+                        int method_count, FigState *state) {
+    FreeVars fv;
+    fv.count = 0;
+
+    /* Collect all identifiers from all method bodies */
+    for (int i = 0; i < method_count; i++) {
+        FigNode *m = method_nodes[i];
+        collect_idents(m->as.fn.body, &fv);
+    }
+
+    /* Remove parameter names and 'this' — they are local */
+    const char *remove[] = { "this", NULL };
+    for (int r = 0; remove[r]; r++) {
+        for (int j = 0; j < fv.count; j++) {
+            if (strcmp(fv.names[j], remove[r]) == 0) {
+                fv.names[j] = fv.names[--fv.count];
+                break;
+            }
+        }
+    }
+    for (int i = 0; i < method_count; i++) {
+        FigNode *m = method_nodes[i];
+        for (int p = 0; p < m->as.fn.param_count; p++) {
+            for (int j = 0; j < fv.count; j++) {
+                if (strcmp(fv.names[j], m->as.fn.params[p]) == 0) {
+                    fv.names[j] = fv.names[--fv.count];
+                    break;
+                }
+            }
+        }
+    }
+
+    /* Capture from state */
+    def->captures = fig_alloc(sizeof(*def->captures) *
+                              (fv.count > 0 ? fv.count : 1));
+    def->capture_count = 0;
+    for (int i = 0; i < fv.count; i++) {
+        for (int j = state->var_count - 1; j >= 0; j--) {
+            if (strcmp(state->vars[j].name, fv.names[i]) == 0) {
+                def->captures[def->capture_count].name =
+                    fig_strdup(fv.names[i]);
+                def->captures[def->capture_count].value =
+                    fig_value_copy(state->vars[j].value);
+                def->capture_count++;
+                break;
+            }
+        }
+    }
+}

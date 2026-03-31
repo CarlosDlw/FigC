@@ -377,6 +377,11 @@ void fig_value_free(FigValue *v) {
                 fig_free(def->method_names[i]);
             fig_free(def->method_names);
             fig_free(def->method_nodes);
+            for (int i = 0; i < def->capture_count; i++) {
+                fig_free(def->captures[i].name);
+                fig_value_free(&def->captures[i].value);
+            }
+            fig_free(def->captures);
             fig_free(def->name);
             fig_free(def);
         }

@@ -4030,6 +4030,79 @@ static void handle_hover(const char *msg, int id) {
                 }
             }
 
+            /* Object literal key hover: cursor is on 'nome' in
+            ** {nome: "Carlos", idade: 30} — show type of the value.
+            ** Also works for keys inside functions and nested objects. */
+            if (!hb.len && !module[0]) {
+                int cursor_line = line + 1; /* FigNode.line is 1-based */
+                /* Search top-level lets */
+                for (int i = 0; i < program->as.program.count && !hb.len; i++) {
+                    FigNode *s = program->as.program.stmts[i];
+                    if (!s) continue;
+                    FigNode *obj = NULL;
+                    const char *var_name = NULL;
+                    if (s->type == NODE_LET && s->as.let.init &&
+                        s->as.let.init->type == NODE_OBJECT_LIT) {
+                        obj = s->as.let.init;
+                        var_name = s->as.let.name;
+                    }
+                    if (obj) {
+                        for (int j = 0; j < obj->as.object.count; j++) {
+                            if (!obj->as.object.keys[j] ||
+                                strcmp(obj->as.object.keys[j], word) != 0)
+                                continue;
+                            FigNode *val = obj->as.object.values[j];
+                            if (!val) continue;
+                            /* Check that this key's value is on the cursor line */
+                            if (val->line != cursor_line) continue;
+                            const char *vt = infer_init_type(val);
+                            buf_printf(&hb,
+                                "```fig\n(property) %s: %s\n```\n"
+                                "Property of `%s`",
+                                word, vt ? vt : "unknown",
+                                var_name ? var_name : "object");
+                            break;
+                        }
+                    }
+                }
+                /* Search inside function bodies */
+                if (!hb.len) {
+                    FigNode *enclosing = find_enclosing_fn(program, cursor_line);
+                    if (enclosing && enclosing->as.fn.body) {
+                        FigNode *body = enclosing->as.fn.body;
+                        if (body->type == NODE_BLOCK) {
+                            for (int i = 0; i < body->as.block.count && !hb.len; i++) {
+                                FigNode *s = body->as.block.stmts[i];
+                                if (!s || s->type != NODE_LET || !s->as.let.init)
+                                    continue;
+                                FigNode *obj = NULL;
+                                const char *var_name = NULL;
+                                if (s->as.let.init->type == NODE_OBJECT_LIT) {
+                                    obj = s->as.let.init;
+                                    var_name = s->as.let.name;
+                                }
+                                if (!obj) continue;
+                                for (int j = 0; j < obj->as.object.count; j++) {
+                                    if (!obj->as.object.keys[j] ||
+                                        strcmp(obj->as.object.keys[j], word) != 0)
+                                        continue;
+                                    FigNode *val = obj->as.object.values[j];
+                                    if (!val) continue;
+                                    if (val->line != cursor_line) continue;
+                                    const char *vt = infer_init_type(val);
+                                    buf_printf(&hb,
+                                        "```fig\n(property) %s: %s\n```\n"
+                                        "Property of `%s`",
+                                        word, vt ? vt : "unknown",
+                                        var_name ? var_name : "object");
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             /* Two-level dot hover: submodule.module.word
             ** e.g. config.db.host  or  lib.Type.method */
             if (!hb.len && submodule[0] && module[0]) {
@@ -4204,6 +4277,74 @@ static void handle_hover(const char *msg, int id) {
                 fig_lsp_result_free(&mod_lr);
                 free(mod_src);
                 } /* end if (!hb.len) — cross-file two-level */
+            }
+
+            /* Dynamic property hover: pessoa.email where
+            ** pessoa.email = "value" was assigned after declaration. */
+            if (!hb.len && module[0]) {
+                for (int i = 0; i < program->as.program.count; i++) {
+                    FigNode *s = program->as.program.stmts[i];
+                    if (!s || s->type != NODE_DOT_ASSIGN) continue;
+                    if (!s->as.dot_assign.object ||
+                        s->as.dot_assign.object->type != NODE_IDENT)
+                        continue;
+                    if (strcmp(s->as.dot_assign.object->as.name, module) != 0)
+                        continue;
+                    if (!s->as.dot_assign.name ||
+                        strcmp(s->as.dot_assign.name, word) != 0)
+                        continue;
+                    const char *vt = infer_init_type(s->as.dot_assign.value);
+                    buf_printf(&hb,
+                        "```fig\n%s.%s: %s\n```\n"
+                        "Property of `%s` (assigned)",
+                        module, word, vt ? vt : "unknown", module);
+                    break;
+                }
+                /* Also check inside enclosing function body */
+                if (!hb.len) {
+                    int cursor_line = line + 1;
+                    FigNode *enclosing = find_enclosing_fn(program, cursor_line);
+                    if (enclosing && enclosing->as.fn.body &&
+                        enclosing->as.fn.body->type == NODE_BLOCK) {
+                        FigNode *body = enclosing->as.fn.body;
+                        for (int i = 0; i < body->as.block.count; i++) {
+                            FigNode *s = body->as.block.stmts[i];
+                            if (!s || s->type != NODE_DOT_ASSIGN) continue;
+                            if (!s->as.dot_assign.object ||
+                                s->as.dot_assign.object->type != NODE_IDENT)
+                                continue;
+                            if (strcmp(s->as.dot_assign.object->as.name, module) != 0)
+                                continue;
+                            if (!s->as.dot_assign.name ||
+                                strcmp(s->as.dot_assign.name, word) != 0)
+                                continue;
+                            const char *vt = infer_init_type(s->as.dot_assign.value);
+                            buf_printf(&hb,
+                                "```fig\n%s.%s: %s\n```\n"
+                                "Property of `%s` (assigned)",
+                                module, word, vt ? vt : "unknown", module);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            /* Undefined property hover: pessoa.telefone where telefone
+            ** is not a key in the object literal nor a dot_assign. */
+            if (!hb.len && module[0]) {
+                for (int i = 0; i < program->as.program.count; i++) {
+                    FigNode *s = program->as.program.stmts[i];
+                    if (!s || s->type != NODE_LET) continue;
+                    if (strcmp(s->as.let.name, module) != 0) continue;
+                    if (s->as.let.init &&
+                        s->as.let.init->type == NODE_OBJECT_LIT) {
+                        buf_printf(&hb,
+                            "```fig\n%s.%s: null\n```\n"
+                            "Property not defined on `%s`",
+                            module, word, module);
+                    }
+                    break;
+                }
             }
 
             /* Module hover: resolve use "./path" or third-party and look up symbol */
